@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -14,73 +14,136 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Sparkles, TrendingUp } from "lucide-react";
+import { Calendar, ChevronLeft, ChevronRight, Pencil, Sparkles, TrendingUp } from "lucide-react";
 import { useFinance } from "@/context/FinanceContext";
-import { buildInstallmentProjection, formatBRL } from "@/lib/finance-engine";
+import {
+  buildEquitySeries,
+  buildInstallmentProjection,
+  buildMonthlyCalendarEvents,
+  buildMonthlyFlowSeries,
+  formatBRL,
+} from "@/lib/finance-engine";
 
 export default function AnalyticsPage() {
-  const { accounts, categories, transactions, summary, hideValues } = useFinance();
+  const {
+    accounts,
+    categories,
+    transactions,
+    contributions,
+    recurringBills,
+    summary,
+    hideValues,
+    updateCategoryLimit,
+  } = useFinance();
 
-  const monthlyFlowData = useMemo(() => {
-    const months = ["Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const base = [
-      { name: months[0], entradas: 3200, gastos: 2150, guardado: 850 },
-      { name: months[1], entradas: 3200, gastos: 2300, guardado: 900 },
-      { name: months[2], entradas: 3400, gastos: 2450, guardado: 950 },
-      { name: months[3], entradas: 3400, gastos: 2100, guardado: 1100 },
-      { name: months[4], entradas: 3500, gastos: 2350, guardado: 1150 },
-      {
-        name: months[5],
-        entradas: summary.monthlyIncome || 3500,
-        gastos: summary.monthlyExpense || 450,
-        guardado: summary.monthlySaved || 500,
-      },
-    ];
-    return base;
-  }, [summary]);
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [limitInput, setLimitInput] = useState("");
+
+  const selectedDate = useMemo(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  }, [monthOffset]);
+
+  const selectedMonthKey = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}`;
+  const selectedMonthLabel = selectedDate.toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric",
+  });
+
+  const monthlyFlowData = useMemo(
+    () => buildMonthlyFlowSeries(transactions, 6, selectedDate),
+    [transactions, selectedDate]
+  );
 
   const categoryStats = useMemo(() => {
     const expenseCats = categories.filter((c) => c.type === "expense");
     return expenseCats
       .map((cat) => {
         const total = transactions
-          .filter((t) => t.type === "expense" && t.categoryId === cat.id)
+          .filter(
+            (t) =>
+              t.type === "expense" &&
+              t.categoryId === cat.id &&
+              t.occurredAt.startsWith(selectedMonthKey)
+          )
           .reduce((sum, t) => sum + t.amount * (t.scope === "shared" ? t.splitRatioOwner : 1), 0);
         const limit = cat.monthlyLimit ?? 500;
         const pct = Math.min(100, Math.round((total / limit) * 100));
         return { ...cat, total: Math.round(total * 100) / 100, limit, pct };
       })
       .sort((a, b) => b.total - a.total);
-  }, [categories, transactions]);
+  }, [categories, transactions, selectedMonthKey]);
 
   const installmentData = useMemo(
-    () => buildInstallmentProjection(transactions, 6),
-    [transactions]
+    () => buildInstallmentProjection(transactions, 6, selectedDate),
+    [transactions, selectedDate]
   );
 
-  const equityData = useMemo(() => {
-    const totalPots = accounts
-      .filter((a) => a.type === "savings_pot")
-      .reduce((s, a) => s + a.balance, 0);
-    return [
-      { name: "Jul", patrimonio: Math.round(totalPots * 0.62) },
-      { name: "Ago", patrimonio: Math.round(totalPots * 0.7) },
-      { name: "Set", patrimonio: Math.round(totalPots * 0.78) },
-      { name: "Out", patrimonio: Math.round(totalPots * 0.85) },
-      { name: "Nov", patrimonio: Math.round(totalPots * 0.93) },
-      { name: "Dez", patrimonio: Math.round(totalPots) },
-    ];
-  }, [accounts]);
+  const equityData = useMemo(
+    () => buildEquitySeries(accounts, transactions, contributions, 6, selectedDate),
+    [accounts, transactions, contributions, selectedDate]
+  );
+
+  const calendarEvents = useMemo(
+    () =>
+      buildMonthlyCalendarEvents(
+        recurringBills,
+        accounts,
+        transactions,
+        selectedDate.getFullYear(),
+        selectedDate.getMonth()
+      ),
+    [recurringBills, accounts, transactions, selectedDate]
+  );
+
+  const daysInMonth = new Date(
+    selectedDate.getFullYear(),
+    selectedDate.getMonth() + 1,
+    0
+  ).getDate();
 
   const topCat = categoryStats[0];
 
+  const handleSaveLimit = async (catId: string) => {
+    const num = parseFloat(limitInput.replace(",", "."));
+    if (!Number.isNaN(num) && num > 0) {
+      await updateCategoryLimit(catId, num);
+    }
+    setEditingCatId(null);
+  };
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">Raio-X Financeiro</h1>
-        <p className="text-xs text-muted">
-          Fluxo de caixa, categorias, parcelas futuras e evolução patrimonial
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Raio-X Financeiro</h1>
+          <p className="text-xs text-muted">
+            Dados 100% reais das suas contas, categorias, parcelas e calendário
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1 rounded-2xl border border-borderSubtle bg-surface p-1">
+          <button
+            type="button"
+            onClick={() => setMonthOffset((m) => m - 1)}
+            aria-label="Mês anterior"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-muted hover:bg-elevated hover:text-ink"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <span className="min-w-[130px] text-center text-xs font-semibold capitalize">
+            {selectedMonthLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMonthOffset((m) => m + 1)}
+            aria-label="Próximo mês"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-muted hover:bg-elevated hover:text-ink"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Diagnóstico Inteligente */}
@@ -99,19 +162,21 @@ export default function AnalyticsPage() {
             </strong>{" "}
             líquidos nos cofrinhos.
           </li>
-          {topCat && (
+          {topCat && topCat.total > 0 ? (
             <li>
-              • Maior categoria do momento: <strong>{topCat.name}</strong> (
+              • Maior categoria neste mês: <strong>{topCat.name}</strong> (
               <span className="font-mono">{formatBRL(topCat.total, hideValues)}</span> — {topCat.pct}% do limite).
             </li>
+          ) : (
+            <li>• Ainda sem gastos categorizados em {selectedMonthLabel}.</li>
           )}
           <li>
-            • Comprometimento em parcelas futuras no cartão está controlado para os próximos 6 meses.
+            • Comprometimento em parcelas futuras no cartão está projetado para os próximos 6 meses abaixo.
           </li>
         </ul>
       </section>
 
-      {/* Fluxo de Caixa Mensal */}
+      {/* Fluxo de Caixa Mensal (Real) */}
       <section className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
         <h2 className="mb-3 text-base font-bold">Fluxo Mensal (Entradas × Gastos × Guardado)</h2>
         <div className="h-64 w-full">
@@ -120,6 +185,7 @@ export default function AnalyticsPage() {
               <XAxis dataKey="name" stroke="#94A3B8" fontSize={12} tickLine={false} axisLine={false} />
               <YAxis stroke="#94A3B8" fontSize={11} tickLine={false} axisLine={false} />
               <Tooltip
+                formatter={(value: number) => formatBRL(value, hideValues)}
                 contentStyle={{
                   backgroundColor: "#131820",
                   borderColor: "#242D3B",
@@ -136,52 +202,85 @@ export default function AnalyticsPage() {
         </div>
       </section>
 
-      {/* Categorias Donut + Orçamento */}
+      {/* Categorias Donut + Orçamento Editável */}
       <section className="grid gap-4 md:grid-cols-2">
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
           <h2 className="mb-2 text-base font-bold">Distribuição por Categoria</h2>
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={categoryStats.filter((c) => c.total > 0)}
-                  dataKey="total"
-                  nameKey="name"
-                  innerRadius={52}
-                  outerRadius={82}
-                  paddingAngle={3}
-                >
-                  {categoryStats
-                    .filter((c) => c.total > 0)
-                    .map((entry) => (
-                      <Cell key={entry.id} fill={entry.color} />
-                    ))}
-                </Pie>
-                <Tooltip
-                  formatter={(value: number) => formatBRL(value, hideValues)}
-                  contentStyle={{
-                    backgroundColor: "#131820",
-                    borderColor: "#242D3B",
-                    borderRadius: "12px",
-                    color: "#F3F6FA",
-                    fontSize: "12px",
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
+          {categoryStats.every((c) => c.total === 0) ? (
+            <div className="flex h-56 items-center justify-center text-xs text-muted">
+              Sem gastos registrados neste mês.
+            </div>
+          ) : (
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categoryStats.filter((c) => c.total > 0)}
+                    dataKey="total"
+                    nameKey="name"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={3}
+                  >
+                    {categoryStats
+                      .filter((c) => c.total > 0)
+                      .map((entry) => (
+                        <Cell key={entry.id} fill={entry.color} />
+                      ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(value: number) => formatBRL(value, hideValues)}
+                    contentStyle={{
+                      backgroundColor: "#131820",
+                      borderColor: "#242D3B",
+                      borderRadius: "12px",
+                      color: "#F3F6FA",
+                      fontSize: "12px",
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
-          <h2 className="mb-3 text-base font-bold">Limites do Mês</h2>
+          <h2 className="mb-3 text-base font-bold">Limites do Mês (Toque no lápis p/ editar)</h2>
           <div className="space-y-3">
             {categoryStats.map((cat) => (
               <div key={cat.id}>
-                <div className="mb-1 flex items-center justify-between text-xs">
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-ink">{cat.name}</span>
-                  <span className="font-mono tabular-nums text-muted">
-                    {formatBRL(cat.total, hideValues)} / {formatBRL(cat.limit, hideValues)}
-                  </span>
+                  {editingCatId === cat.id ? (
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={limitInput}
+                        onChange={(e) => setLimitInput(e.target.value)}
+                        className="w-20 rounded-lg border border-borderSubtle bg-canvas px-2 py-1 font-mono text-xs text-ink"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSaveLimit(cat.id)}
+                        className="rounded-lg bg-emeraldAccent px-2 py-1 text-[11px] font-bold text-slate-950"
+                      >
+                        OK
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCatId(cat.id);
+                        setLimitInput(String(cat.limit));
+                      }}
+                      className="flex items-center gap-1 font-mono tabular-nums text-muted hover:text-ink"
+                    >
+                      {formatBRL(cat.total, hideValues)} / {formatBRL(cat.limit, hideValues)}
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-elevated">
                   <div
@@ -198,7 +297,7 @@ export default function AnalyticsPage() {
         </div>
       </section>
 
-      {/* Mapa de Parcelas Futuras + Evolução Patrimonial */}
+      {/* Mapa de Parcelas Futuras + Evolução Patrimonial Real */}
       <section className="grid gap-4 md:grid-cols-2">
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
           <h2 className="mb-3 text-base font-bold">Mapa de Parcelas Futuras (6 meses)</h2>
@@ -225,7 +324,7 @@ export default function AnalyticsPage() {
 
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-base font-bold">Evolução de Cofrinhos</h2>
+            <h2 className="text-base font-bold">Evolução Patrimonial Real</h2>
             <TrendingUp className="h-4 w-4 text-emeraldAccent" />
           </div>
           <div className="h-52 w-full">
@@ -255,6 +354,45 @@ export default function AnalyticsPage() {
               </AreaChart>
             </ResponsiveContainer>
           </div>
+        </div>
+      </section>
+
+      {/* Calendário Financeiro Mensal (estilo OpenMonetis) */}
+      <section className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <Calendar className="h-4 w-4 text-emeraldAccent" />
+            Calendário de Vencimentos & Gastos
+          </h2>
+          <div className="flex gap-2 text-[10px] text-muted">
+            <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-amberAccent inline-block" /> Conta/Fatura</span>
+            <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-coralAccent inline-block" /> Gasto</span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5">
+          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+            const evs = calendarEvents[day] ?? [];
+            const hasBillOrCard = evs.some((e) => e.kind !== "expense");
+            const hasExpense = evs.some((e) => e.kind === "expense");
+            return (
+              <div
+                key={day}
+                title={evs.map((e) => `${e.title}${e.amount ? `: ${formatBRL(e.amount, hideValues)}` : ""}`).join(" | ")}
+                className={`flex min-h-[44px] flex-col items-center justify-between rounded-xl border p-1.5 text-xs ${
+                  hasBillOrCard
+                    ? "border-amberAccent/40 bg-amberAccent/10"
+                    : "border-borderSubtle bg-canvas/60"
+                }`}
+              >
+                <span className="font-mono text-[11px] font-semibold">{day}</span>
+                <div className="flex gap-1">
+                  {hasBillOrCard && <span className="h-1.5 w-1.5 rounded-full bg-amberAccent" />}
+                  {hasExpense && <span className="h-1.5 w-1.5 rounded-full bg-coralAccent" />}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     </div>

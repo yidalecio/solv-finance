@@ -29,6 +29,7 @@ export function QuickAddSheet({
   const [goalId, setGoalId] = useState(defaultGoalId ?? goals[0]?.id ?? "");
   const [installments, setInstallments] = useState(1);
   const [scope, setScope] = useState<"personal" | "shared">("personal");
+  const [splitRatio, setSplitRatio] = useState(0.5);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -81,6 +82,7 @@ export function QuickAddSheet({
           accountId: accountId || undefined,
           categoryId: categoryId || undefined,
           scope,
+          splitRatioOwner: scope === "shared" ? splitRatio : 0.5,
           installments: tab === "expense" ? installments : 1,
         });
       }
@@ -268,32 +270,60 @@ export function QuickAddSheet({
           )}
 
           {tab === "expense" && (
-            <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-canvas px-3 py-2.5">
-              <span className="text-sm text-muted">Visibilidade</span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setScope("personal")}
-                  className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold ${
-                    scope === "personal"
-                      ? "bg-elevated text-ink"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  Só meu bolso
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScope("shared")}
-                  className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold ${
-                    scope === "shared"
-                      ? "bg-coupleAccent/20 text-coupleAccent"
-                      : "text-muted hover:text-ink"
-                  }`}
-                >
-                  Dividir (Nós dois)
-                </button>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between rounded-xl border border-borderSubtle bg-canvas px-3 py-2.5">
+                <span className="text-sm text-muted">Visibilidade</span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setScope("personal")}
+                    className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold ${
+                      scope === "personal"
+                        ? "bg-elevated text-ink"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    Só meu bolso
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScope("shared")}
+                    className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold ${
+                      scope === "shared"
+                        ? "bg-coupleAccent/20 text-coupleAccent"
+                        : "text-muted hover:text-ink"
+                    }`}
+                  >
+                    Dividir (Nós dois)
+                  </button>
+                </div>
               </div>
+
+              {scope === "shared" && (
+                <div className="flex items-center justify-between rounded-xl border border-coupleAccent/30 bg-coupleAccent/5 px-3 py-2">
+                  <span className="text-xs text-muted">Sua parte na divisão</span>
+                  <div className="flex gap-1.5">
+                    {[
+                      { label: "50/50", val: 0.5 },
+                      { label: "60/40", val: 0.6 },
+                      { label: "70/30", val: 0.7 },
+                    ].map((opt) => (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setSplitRatio(opt.val)}
+                        className={`min-h-[32px] rounded-lg px-2.5 text-xs font-semibold ${
+                          splitRatio === opt.val
+                            ? "bg-coupleAccent text-white"
+                            : "bg-surface text-muted"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

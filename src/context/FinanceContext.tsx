@@ -18,10 +18,12 @@ import {
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type {
   Account,
+  AccountType,
   Category,
   Couple,
   FreeToSpendSummary,
   GoalContribution,
+  Institution,
   Profile,
   RecurringBill,
   SharedGoal,
@@ -49,9 +51,31 @@ export interface AddTransactionInput {
   accountId?: string;
   categoryId?: string;
   scope: "personal" | "shared";
+  splitRatioOwner?: number;
   installments?: number;
   occurredAt?: string;
   source?: "manual" | "telegram" | "pluggy" | "ofx";
+}
+
+export interface AddAccountInput {
+  name: string;
+  institution: Institution;
+  type: AccountType;
+  balance: number;
+  cdiPercent: number;
+  isProtected: boolean;
+  creditLimit?: number;
+  closingDay?: number;
+  dueDay?: number;
+}
+
+export interface AddRecurringBillInput {
+  title: string;
+  amount: number;
+  dueDay: number;
+  scope: "personal" | "shared";
+  accountId?: string;
+  categoryId?: string;
 }
 
 export interface AddContributionInput {
@@ -70,13 +94,36 @@ interface FinanceContextValue extends FinanceState {
   summary: FreeToSpendSummary;
   toggleHideValues: () => void;
   toggleTheme: () => void;
+  updateProfile: (patch: {
+    fullName?: string;
+    avatarEmoji?: string;
+    monthlyIncomeNet?: number;
+    paydayDay?: number;
+  }) => Promise<void>;
+  signOut: () => Promise<void>;
+  addAccount: (input: AddAccountInput) => Promise<void>;
+  updateAccount: (id: string, patch: Partial<AddAccountInput>) => Promise<void>;
+  deleteAccount: (id: string) => Promise<void>;
+  transferBetweenAccounts: (fromId: string, toId: string, amount: number, note?: string) => Promise<void>;
+  payCreditCardBill: (fromCheckingId: string, cardAccountId: string, amount: number) => Promise<void>;
+  addRecurringBill: (input: AddRecurringBillInput) => Promise<void>;
+  deleteRecurringBill: (id: string) => Promise<void>;
+  toggleBillPaidCurrentMonth: (id: string) => Promise<void>;
   addTransaction: (input: AddTransactionInput) => Promise<void>;
+  updateTransaction: (id: string, patch: Partial<AddTransactionInput>) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   toggleTransactionScope: (id: string) => Promise<void>;
+  updateCategoryLimit: (categoryId: string, monthlyLimit: number) => Promise<void>;
   addGoal: (title: string, emoji: string, targetAmount: number, targetDate?: string) => Promise<void>;
+  updateGoal: (id: string, patch: { title?: string; emoji?: string; targetAmount?: number }) => Promise<void>;
+  deleteGoal: (id: string) => Promise<void>;
   addContribution: (input: AddContributionInput) => Promise<void>;
   confirmPendingContribution: (id: string) => Promise<void>;
   toggleContributionReaction: (id: string, emoji: string) => Promise<void>;
+  settleCoupleBalance: (amount: number, note?: string) => Promise<void>;
+  createCoupleSpace: (name?: string) => Promise<void>;
+  joinCoupleByCode: (inviteCode: string) => Promise<void>;
+  regenerateCoupleCode: () => Promise<void>;
   toggleAccountProtected: (accountId: string) => Promise<void>;
   linkAccountToGoal: (accountId: string, goalId?: string) => Promise<void>;
   importTransactionsBatch: (incoming: Transaction[]) => Promise<{ inserted: number; merged: number }>;
@@ -87,7 +134,7 @@ const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 function getInitialDemoState(): FinanceState {
   return {
-    profile: DEMO_PROFILE,
+    profile: { ...DEMO_PROFILE, avatarEmoji: "😎" },
     couple: DEMO_COUPLE,
     accounts: DEMO_ACCOUNTS,
     categories: DEMO_CATEGORIES,
@@ -96,6 +143,12 @@ function getInitialDemoState(): FinanceState {
     contributions: DEMO_CONTRIBUTIONS,
     recurringBills: DEMO_RECURRING_BILLS,
   };
+}
+
+function balanceDeltaForTx(type: Transaction["type"], amount: number): number {
+  if (type === "expense") return -amount;
+  if (type === "income") return amount;
+  return 0;
 }
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
@@ -126,9 +179,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (!isSupabaseConfigured()) {
       try {
         const raw = localStorage.getItem(DEMO_STORAGE_KEY);
-        if (raw) {
-          setState(JSON.parse(raw) as FinanceState);
-        }
+        if (raw) setState(JSON.parse(raw) as FinanceState);
       } catch {
         // fallback to default demo
       }
@@ -153,8 +204,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         supabase.from("profiles").select("*").eq("id", uid).single(),
         supabase.from("accounts").select("*").order("created_at"),
         supabase.from("categories").select("*"),
-        supabase.from("transactions").select("*").order("occurred_at", { ascending: false }).limit(200),
-        supabase.from("recurring_bills").select("*"),
+        supabase.from("transactions").select("*").order("occurred_at", { ascending: false }).limit(500),
+        supabase.from("recurring_bills").select("*").order("due_day"),
       ]);
 
       const prof = profRes.data;
@@ -175,7 +226,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
             id: coupleRes.data.id,
             name: coupleRes.data.name,
             inviteCode: coupleRes.data.invite_code,
-            partnerName: partner?.full_name ?? "Parceiro(a)",
+            partnerName: partner?.full_name ?? "Aguardando parceiro(a)",
             telegramGroupId: coupleRes.data.telegram_group_id ?? undefined,
           };
         }
@@ -225,6 +276,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         profile: {
           id: uid,
           fullName: prof?.full_name ?? "Você",
+          avatarEmoji: prof?.avatar_emoji ?? "🙂",
           coupleId: prof?.couple_id ?? undefined,
           monthlyIncomeNet: Number(prof?.monthly_income_net ?? 0),
           paydayDay: prof?.payday_day ?? 5,
@@ -288,6 +340,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           categoryId: b.category_id ?? undefined,
           accountId: b.account_id ?? undefined,
           active: Boolean(b.active),
+          lastPaidMonth: b.last_paid_month ?? undefined,
         })),
       });
       setIsDemoMode(false);
@@ -302,21 +355,19 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     void loadFromStorageOrSupabase();
   }, [loadFromStorageOrSupabase]);
 
-  // Supabase Realtime para atualizar metas do casal ao vivo nos 2 celulares
   useEffect(() => {
     if (isDemoMode || !isSupabaseConfigured() || !state.couple?.id) return;
     const supabase = createClient();
     const channel = supabase
       .channel("solv-couple-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "goal_contributions" },
-        () => void loadFromStorageOrSupabase()
+      .on("postgres_changes", { event: "*", schema: "public", table: "goal_contributions" }, () =>
+        void loadFromStorageOrSupabase()
       )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "shared_goals" },
-        () => void loadFromStorageOrSupabase()
+      .on("postgres_changes", { event: "*", schema: "public", table: "shared_goals" }, () =>
+        void loadFromStorageOrSupabase()
+      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "transactions" }, () =>
+        void loadFromStorageOrSupabase()
       )
       .subscribe();
 
@@ -359,61 +410,327 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     });
   }, [hideValues]);
 
-  const addTransaction = useCallback(
-    async (input: AddTransactionInput) => {
-      const totalInst = input.installments && input.installments > 1 ? input.installments : 1;
-      const newTx: Transaction = {
-        id: `tx-${Date.now()}`,
+  const updateProfile = useCallback(
+    async (patch: {
+      fullName?: string;
+      avatarEmoji?: string;
+      monthlyIncomeNet?: number;
+      paydayDay?: number;
+    }) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          profile: { ...state.profile, ...patch },
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase
+        .from("profiles")
+        .update({
+          ...(patch.fullName !== undefined ? { full_name: patch.fullName } : {}),
+          ...(patch.avatarEmoji !== undefined ? { avatar_emoji: patch.avatarEmoji } : {}),
+          ...(patch.monthlyIncomeNet !== undefined ? { monthly_income_net: patch.monthlyIncomeNet } : {}),
+          ...(patch.paydayDay !== undefined ? { payday_day: patch.paydayDay } : {}),
+        })
+        .eq("id", state.profile.id);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const signOut = useCallback(async () => {
+    if (!isDemoMode && isSupabaseConfigured()) {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    }
+    setState(getInitialDemoState());
+    setIsDemoMode(true);
+  }, [isDemoMode]);
+
+  const addAccount = useCallback(
+    async (input: AddAccountInput) => {
+      const newAcc: Account = {
+        id: `acc-${Date.now()}`,
         userId: state.profile.id,
-        coupleId: input.scope === "shared" ? state.couple?.id : undefined,
-        accountId: input.accountId,
-        categoryId: input.categoryId,
-        scope: input.scope,
+        ...input,
+      };
+      if (isDemoMode) {
+        persistDemo({ ...state, accounts: [...state.accounts, newAcc] });
+        return;
+      }
+      const supabase = createClient();
+      await supabase.from("accounts").insert({
+        user_id: state.profile.id,
+        name: input.name,
+        institution: input.institution,
         type: input.type,
-        amount: input.amount,
-        description:
-          totalInst > 1 ? `${input.description} (1/${totalInst})` : input.description,
-        occurredAt: input.occurredAt ?? new Date().toISOString(),
-        installmentNumber: totalInst > 1 ? 1 : undefined,
-        installmentTotal: totalInst > 1 ? totalInst : undefined,
+        balance: input.balance,
+        cdi_percent: input.cdiPercent,
+        is_protected: input.isProtected,
+        credit_limit: input.creditLimit ?? null,
+        closing_day: input.closingDay ?? null,
+        due_day: input.dueDay ?? null,
+      });
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const updateAccount = useCallback(
+    async (id: string, patch: Partial<AddAccountInput>) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          accounts: state.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase
+        .from("accounts")
+        .update({
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.institution !== undefined ? { institution: patch.institution } : {}),
+          ...(patch.type !== undefined ? { type: patch.type } : {}),
+          ...(patch.balance !== undefined ? { balance: patch.balance } : {}),
+          ...(patch.cdiPercent !== undefined ? { cdi_percent: patch.cdiPercent } : {}),
+          ...(patch.isProtected !== undefined ? { is_protected: patch.isProtected } : {}),
+          ...(patch.creditLimit !== undefined ? { credit_limit: patch.creditLimit } : {}),
+          ...(patch.closingDay !== undefined ? { closing_day: patch.closingDay } : {}),
+          ...(patch.dueDay !== undefined ? { due_day: patch.dueDay } : {}),
+        })
+        .eq("id", id);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const deleteAccount = useCallback(
+    async (id: string) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          accounts: state.accounts.filter((a) => a.id !== id),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase.from("accounts").delete().eq("id", id);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const transferBetweenAccounts = useCallback(
+    async (fromId: string, toId: string, amount: number, note?: string) => {
+      if (fromId === toId || amount <= 0) return;
+      const fromAcc = state.accounts.find((a) => a.id === fromId);
+      const toAcc = state.accounts.find((a) => a.id === toId);
+      if (!fromAcc || !toAcc) return;
+
+      const nextAccounts = state.accounts.map((a) => {
+        if (a.id === fromId) return { ...a, balance: a.balance - amount };
+        if (a.id === toId) return { ...a, balance: a.balance + amount };
+        return a;
+      });
+      const transferTx: Transaction = {
+        id: `tx-tr-${Date.now()}`,
+        userId: state.profile.id,
+        accountId: fromId,
+        scope: "personal",
+        type: "transfer",
+        amount,
+        description: note?.trim() || `Transferência: ${fromAcc.name} → ${toAcc.name}`,
+        occurredAt: new Date().toISOString(),
         paymentMethod: "pix",
-        source: input.source ?? "manual",
+        source: "manual",
         splitRatioOwner: 0.5,
       };
-
-      const nextAccounts = state.accounts.map((acc) => {
-        if (acc.id !== input.accountId) return acc;
-        if (input.type === "expense") return { ...acc, balance: acc.balance - input.amount };
-        if (input.type === "income") return { ...acc, balance: acc.balance + input.amount };
-        return acc;
-      });
 
       if (isDemoMode) {
         persistDemo({
           ...state,
           accounts: nextAccounts,
-          transactions: [newTx, ...state.transactions],
+          transactions: [transferTx, ...state.transactions],
         });
         return;
       }
 
       const supabase = createClient();
-      await supabase.from("transactions").insert({
-        user_id: state.profile.id,
-        couple_id: newTx.coupleId ?? null,
-        account_id: newTx.accountId ?? null,
-        category_id: newTx.categoryId ?? null,
-        scope: newTx.scope,
-        type: newTx.type,
-        amount: newTx.amount,
-        description: newTx.description,
-        occurred_at: newTx.occurredAt,
-        installment_number: newTx.installmentNumber ?? null,
-        installment_total: newTx.installmentTotal ?? null,
-        source: newTx.source,
-      });
+      await Promise.all([
+        supabase.from("accounts").update({ balance: fromAcc.balance - amount }).eq("id", fromId),
+        supabase.from("accounts").update({ balance: toAcc.balance + amount }).eq("id", toId),
+        supabase.from("transactions").insert({
+          user_id: state.profile.id,
+          account_id: fromId,
+          scope: "personal",
+          type: "transfer",
+          amount,
+          description: transferTx.description,
+          occurred_at: transferTx.occurredAt,
+          source: "manual",
+        }),
+      ]);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
 
-      if (input.accountId) {
+  const payCreditCardBill = useCallback(
+    async (fromCheckingId: string, cardAccountId: string, amount: number) => {
+      const card = state.accounts.find((a) => a.id === cardAccountId);
+      const checking = state.accounts.find((a) => a.id === fromCheckingId);
+      if (!card || !checking || amount <= 0) return;
+      await transferBetweenAccounts(
+        fromCheckingId,
+        cardAccountId,
+        amount,
+        `Pagamento fatura ${card.name}`
+      );
+    },
+    [state.accounts, transferBetweenAccounts]
+  );
+
+  const addRecurringBill = useCallback(
+    async (input: AddRecurringBillInput) => {
+      const newBill: RecurringBill = {
+        id: `bill-${Date.now()}`,
+        userId: state.profile.id,
+        ...input,
+        active: true,
+      };
+      if (isDemoMode) {
+        persistDemo({ ...state, recurringBills: [...state.recurringBills, newBill] });
+        return;
+      }
+      const supabase = createClient();
+      await supabase.from("recurring_bills").insert({
+        user_id: state.profile.id,
+        couple_id: input.scope === "shared" ? state.couple?.id ?? null : null,
+        scope: input.scope,
+        title: input.title,
+        amount: input.amount,
+        due_day: input.dueDay,
+        account_id: input.accountId ?? null,
+        category_id: input.categoryId ?? null,
+        active: true,
+      });
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const deleteRecurringBill = useCallback(
+    async (id: string) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          recurringBills: state.recurringBills.filter((b) => b.id !== id),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase.from("recurring_bills").delete().eq("id", id);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const toggleBillPaidCurrentMonth = useCallback(
+    async (id: string) => {
+      const bill = state.recurringBills.find((b) => b.id === id);
+      if (!bill) return;
+      const now = new Date();
+      const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const nextMonth = bill.lastPaidMonth === monthKey ? undefined : monthKey;
+
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          recurringBills: state.recurringBills.map((b) =>
+            b.id === id ? { ...b, lastPaidMonth: nextMonth } : b
+          ),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase
+        .from("recurring_bills")
+        .update({ last_paid_month: nextMonth ?? null })
+        .eq("id", id);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const addTransaction = useCallback(
+    async (input: AddTransactionInput) => {
+      const totalInst = input.installments && input.installments > 1 ? input.installments : 1;
+      const baseDate = input.occurredAt ? new Date(input.occurredAt) : new Date();
+      const groupId = totalInst > 1 ? crypto.randomUUID() : undefined;
+
+      const createdTxs: Transaction[] = [];
+      for (let idx = 0; idx < totalInst; idx++) {
+        const d = new Date(baseDate.getFullYear(), baseDate.getMonth() + idx, baseDate.getDate(), 12, 0, 0);
+        createdTxs.push({
+          id: `tx-${Date.now()}-${idx}`,
+          userId: state.profile.id,
+          coupleId: input.scope === "shared" ? state.couple?.id : undefined,
+          accountId: input.accountId,
+          categoryId: input.categoryId,
+          scope: input.scope,
+          type: input.type,
+          amount: input.amount,
+          description:
+            totalInst > 1 ? `${input.description} (${idx + 1}/${totalInst})` : input.description,
+          occurredAt: d.toISOString(),
+          installmentNumber: totalInst > 1 ? idx + 1 : undefined,
+          installmentTotal: totalInst > 1 ? totalInst : undefined,
+          installmentGroupId: groupId,
+          paymentMethod: "pix",
+          source: input.source ?? "manual",
+          splitRatioOwner: input.splitRatioOwner ?? 0.5,
+        });
+      }
+
+      const delta = balanceDeltaForTx(input.type, input.amount);
+      const nextAccounts = state.accounts.map((acc) =>
+        acc.id === input.accountId ? { ...acc, balance: acc.balance + delta } : acc
+      );
+
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          accounts: nextAccounts,
+          transactions: [...createdTxs, ...state.transactions].sort(
+            (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
+          ),
+        });
+        return;
+      }
+
+      const supabase = createClient();
+      await supabase.from("transactions").insert(
+        createdTxs.map((t) => ({
+          user_id: state.profile.id,
+          couple_id: t.coupleId ?? null,
+          account_id: t.accountId ?? null,
+          category_id: t.categoryId ?? null,
+          scope: t.scope,
+          type: t.type,
+          amount: t.amount,
+          description: t.description,
+          occurred_at: t.occurredAt,
+          installment_number: t.installmentNumber ?? null,
+          installment_total: t.installmentTotal ?? null,
+          installment_group_id: t.installmentGroupId ?? null,
+          source: t.source,
+          split_ratio_owner: t.splitRatioOwner,
+        }))
+      );
+
+      if (input.accountId && delta !== 0) {
         const updated = nextAccounts.find((a) => a.id === input.accountId);
         if (updated) {
           await supabase.from("accounts").update({ balance: updated.balance }).eq("id", updated.id);
@@ -424,17 +741,95 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
   );
 
-  const deleteTransaction = useCallback(
-    async (id: string) => {
+  const updateTransaction = useCallback(
+    async (id: string, patch: Partial<AddTransactionInput>) => {
+      const prev = state.transactions.find((t) => t.id === id);
+      if (!prev) return;
+
+      const nextTx: Transaction = {
+        ...prev,
+        type: patch.type ?? prev.type,
+        amount: patch.amount ?? prev.amount,
+        description: patch.description ?? prev.description,
+        accountId: patch.accountId !== undefined ? patch.accountId : prev.accountId,
+        categoryId: patch.categoryId !== undefined ? patch.categoryId : prev.categoryId,
+        scope: patch.scope ?? prev.scope,
+        coupleId: (patch.scope ?? prev.scope) === "shared" ? state.couple?.id : undefined,
+        splitRatioOwner: patch.splitRatioOwner ?? prev.splitRatioOwner,
+        occurredAt: patch.occurredAt ?? prev.occurredAt,
+      };
+
+      const oldDelta = balanceDeltaForTx(prev.type, prev.amount);
+      const newDelta = balanceDeltaForTx(nextTx.type, nextTx.amount);
+
+      const nextAccounts = state.accounts.map((acc) => {
+        let bal = acc.balance;
+        if (acc.id === prev.accountId) bal -= oldDelta;
+        if (acc.id === nextTx.accountId) bal += newDelta;
+        return bal !== acc.balance ? { ...acc, balance: bal } : acc;
+      });
+
       if (isDemoMode) {
         persistDemo({
           ...state,
+          accounts: nextAccounts,
+          transactions: state.transactions.map((t) => (t.id === id ? nextTx : t)),
+        });
+        return;
+      }
+
+      const supabase = createClient();
+      await supabase
+        .from("transactions")
+        .update({
+          type: nextTx.type,
+          amount: nextTx.amount,
+          description: nextTx.description,
+          account_id: nextTx.accountId ?? null,
+          category_id: nextTx.categoryId ?? null,
+          scope: nextTx.scope,
+          couple_id: nextTx.coupleId ?? null,
+          split_ratio_owner: nextTx.splitRatioOwner,
+          occurred_at: nextTx.occurredAt,
+        })
+        .eq("id", id);
+
+      for (const acc of nextAccounts) {
+        const orig = state.accounts.find((a) => a.id === acc.id);
+        if (orig && orig.balance !== acc.balance) {
+          await supabase.from("accounts").update({ balance: acc.balance }).eq("id", acc.id);
+        }
+      }
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const deleteTransaction = useCallback(
+    async (id: string) => {
+      const target = state.transactions.find((t) => t.id === id);
+      const reverseDelta = target ? -balanceDeltaForTx(target.type, target.amount) : 0;
+      const nextAccounts = state.accounts.map((acc) =>
+        target?.accountId === acc.id ? { ...acc, balance: acc.balance + reverseDelta } : acc
+      );
+
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          accounts: nextAccounts,
           transactions: state.transactions.filter((t) => t.id !== id),
         });
         return;
       }
+
       const supabase = createClient();
       await supabase.from("transactions").delete().eq("id", id);
+      if (target?.accountId && reverseDelta !== 0) {
+        const updated = nextAccounts.find((a) => a.id === target.accountId);
+        if (updated) {
+          await supabase.from("accounts").update({ balance: updated.balance }).eq("id", updated.id);
+        }
+      }
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
@@ -444,21 +839,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     async (id: string) => {
       const target = state.transactions.find((t) => t.id === id);
       if (!target) return;
-      const nextScope = target.scope === "personal" ? "shared" : "personal";
+      await updateTransaction(id, {
+        scope: target.scope === "personal" ? "shared" : "personal",
+      });
+    },
+    [state.transactions, updateTransaction]
+  );
+
+  const updateCategoryLimit = useCallback(
+    async (categoryId: string, monthlyLimit: number) => {
       if (isDemoMode) {
         persistDemo({
           ...state,
-          transactions: state.transactions.map((t) =>
-            t.id === id ? { ...t, scope: nextScope, coupleId: state.couple?.id } : t
+          categories: state.categories.map((c) =>
+            c.id === categoryId ? { ...c, monthlyLimit } : c
           ),
         });
         return;
       }
       const supabase = createClient();
-      await supabase
-        .from("transactions")
-        .update({ scope: nextScope, couple_id: nextScope === "shared" ? state.couple?.id ?? null : null })
-        .eq("id", id);
+      await supabase.from("categories").update({ monthly_limit: monthlyLimit }).eq("id", categoryId);
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
@@ -491,6 +891,46 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         target_date: targetDate ?? null,
         created_by: state.profile.id,
       });
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const updateGoal = useCallback(
+    async (id: string, patch: { title?: string; emoji?: string; targetAmount?: number }) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          goals: state.goals.map((g) => (g.id === id ? { ...g, ...patch } : g)),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase
+        .from("shared_goals")
+        .update({
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.emoji !== undefined ? { emoji: patch.emoji } : {}),
+          ...(patch.targetAmount !== undefined ? { target_amount: patch.targetAmount } : {}),
+        })
+        .eq("id", id);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const deleteGoal = useCallback(
+    async (id: string) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          goals: state.goals.filter((g) => g.id !== id),
+          contributions: state.contributions.filter((c) => c.goalId !== id),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase.from("shared_goals").delete().eq("id", id);
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
@@ -551,6 +991,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         status: "confirmed",
         source: "manual",
       });
+      await supabase.from("transactions").insert({
+        user_id: state.profile.id,
+        account_id: input.accountId ?? null,
+        scope: "personal",
+        type: "goal_deposit",
+        amount: input.amount,
+        description: depositTx.description,
+        occurred_at: depositTx.occurredAt,
+        source: "manual",
+      });
+      if (input.accountId) {
+        const updated = nextAccounts.find((a) => a.id === input.accountId);
+        if (updated) {
+          await supabase.from("accounts").update({ balance: updated.balance }).eq("id", updated.id);
+        }
+      }
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
@@ -568,10 +1024,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const supabase = createClient();
-      await supabase
-        .from("goal_contributions")
-        .update({ status: "confirmed" })
-        .eq("id", id);
+      await supabase.from("goal_contributions").update({ status: "confirmed" }).eq("id", id);
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
@@ -599,34 +1052,73 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const supabase = createClient();
-      await supabase
-        .from("goal_contributions")
-        .update({ reactions: nextReactions })
-        .eq("id", id);
+      await supabase.from("goal_contributions").update({ reactions: nextReactions }).eq("id", id);
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
   );
 
-  const toggleAccountProtected = useCallback(
-    async (accountId: string) => {
-      const target = state.accounts.find((a) => a.id === accountId);
-      if (!target) return;
-      const nextVal = !target.isProtected;
+  const settleCoupleBalance = useCallback(
+    async (amount: number, note?: string) => {
+      if (amount <= 0) return;
+      await addTransaction({
+        type: "expense",
+        amount,
+        description: note?.trim() || "Acerto de contas do casal",
+        scope: "shared",
+        splitRatioOwner: 0,
+      });
+    },
+    [addTransaction]
+  );
+
+  const createCoupleSpace = useCallback(
+    async (name = "Nosso Espaço") => {
       if (isDemoMode) {
         persistDemo({
           ...state,
-          accounts: state.accounts.map((a) =>
-            a.id === accountId ? { ...a, isProtected: nextVal } : a
-          ),
+          couple: { id: "demo-couple-1", name, inviteCode: "CASAL2026", partnerName: "Aguardando" },
         });
         return;
       }
       const supabase = createClient();
-      await supabase.from("accounts").update({ is_protected: nextVal }).eq("id", accountId);
+      const { error } = await supabase.rpc("create_couple_space", { p_name: name });
+      if (error) throw error;
       await loadFromStorageOrSupabase();
     },
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const joinCoupleByCode = useCallback(
+    async (inviteCode: string) => {
+      if (isDemoMode) return;
+      const supabase = createClient();
+      const { error } = await supabase.rpc("join_couple_by_code", { p_invite_code: inviteCode });
+      if (error) throw error;
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase]
+  );
+
+  const regenerateCoupleCode = useCallback(async () => {
+    if (isDemoMode && state.couple) {
+      const code = Math.random().toString(36).slice(2, 10).toUpperCase();
+      persistDemo({ ...state, couple: { ...state.couple, inviteCode: code } });
+      return;
+    }
+    const supabase = createClient();
+    const { error } = await supabase.rpc("regenerate_couple_invite_code");
+    if (error) throw error;
+    await loadFromStorageOrSupabase();
+  }, [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]);
+
+  const toggleAccountProtected = useCallback(
+    async (accountId: string) => {
+      const target = state.accounts.find((a) => a.id === accountId);
+      if (!target) return;
+      await updateAccount(accountId, { isProtected: !target.isProtected });
+    },
+    [state.accounts, updateAccount]
   );
 
   const linkAccountToGoal = useCallback(
@@ -685,6 +1177,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           }))
         );
       }
+      for (const m of mergedExternalIds) {
+        await supabase
+          .from("transactions")
+          .update({ external_id: m.externalId })
+          .eq("id", m.targetId);
+      }
       await loadFromStorageOrSupabase();
       return { inserted: toInsert.length, merged: mergedExternalIds.length };
     },
@@ -692,8 +1190,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetDemoState = useCallback(() => {
-    const fresh = getInitialDemoState();
-    persistDemo(fresh);
+    persistDemo(getInitialDemoState());
   }, [persistDemo]);
 
   const summary = useMemo(
@@ -718,13 +1215,31 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         summary,
         toggleHideValues,
         toggleTheme,
+        updateProfile,
+        signOut,
+        addAccount,
+        updateAccount,
+        deleteAccount,
+        transferBetweenAccounts,
+        payCreditCardBill,
+        addRecurringBill,
+        deleteRecurringBill,
+        toggleBillPaidCurrentMonth,
         addTransaction,
+        updateTransaction,
         deleteTransaction,
         toggleTransactionScope,
+        updateCategoryLimit,
         addGoal,
+        updateGoal,
+        deleteGoal,
         addContribution,
         confirmPendingContribution,
         toggleContributionReaction,
+        settleCoupleBalance,
+        createCoupleSpace,
+        joinCoupleByCode,
+        regenerateCoupleCode,
         toggleAccountProtected,
         linkAccountToGoal,
         importTransactionsBatch,

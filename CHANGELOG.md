@@ -1,0 +1,20 @@
+# Changelog
+
+Todas as mudanças notáveis do **Solv (`solv-finance`)** serão documentadas neste arquivo.
+
+## [0.1.1] - 2026-12-08
+
+### Added
+- **Security Hardening:** Migration `002_couple_rpc_and_security.sql` com índices B-tree nas chaves de RLS e funções RPC `SECURITY DEFINER` (`create_couple_space`, `join_couple_by_code` com trava de no máximo 2 membros, e `regenerate_couple_invite_code`) com `search_path` travado.
+- **Next.js SSR Middleware & Security Headers:** Renovação automática de sessão Supabase (`src/middleware.ts`) + HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` e `Content-Security-Policy` em `next.config.ts`.
+- **CRUD Completo & Zero Mock:** Cadastro/edição/exclusão de contas bancárias, cofrinhos e cartões, transferências entre contas, pagamento de fatura, contas fixas recorrentes (com baixa mensal), edição completa de transações com estorno de saldo, parcelamentos reais (`1/N..N/N`), divisão flexível (`50/50`, `60/40`, `70/30`), acerto de contas do casal e exportação CSV com proteção contra formula injection.
+- **Raio-X 100% Real:** Seletor de mês, gráficos alimentados exclusivamente pelas transações reais, edição de limites por categoria e Calendário Financeiro Mensal.
+- **Perfil & Mobile UX:** `ProfileSheet` com seleção de avatar emoji, salário líquido, dia do pagamento e botão Sair; botão de login visível no mobile.
+- **CI:** Pipeline GitHub Actions rodando `test`, `typecheck`, `lint` e `build`.
+
+## [0.1.0] - 2026-12-08
+
+### Added
+- Estrutura inicial Next.js 15 PWA instalável no iOS (Safari) e Android (Chrome).
+- Schema Supabase (`001_initial_schema.sql`) com RLS estrito e Realtime.
+- Motor financeiro com Reserva Blindada, estimativa CDI, parser rápido em PT-BR e importador OFX/CSV.

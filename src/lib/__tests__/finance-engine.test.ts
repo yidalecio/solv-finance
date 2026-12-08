@@ -130,3 +130,63 @@ test("parseOfxOrCsv importa CSV brasileiro com vírgula decimal e data DD/MM/AAA
   assert.equal(parsed[1].type, "income");
   assert.equal(parsed[1].amount, 500);
 });
+
+import {
+  buildEquitySeries,
+  buildMonthlyCalendarEvents,
+  buildMonthlyFlowSeries,
+  exportTransactionsToCsv,
+} from "../finance-engine";
+
+test("calculateFreeToSpend ignora conta fixa já marcada como paga no mês", () => {
+  const today = new Date("2026-12-08T12:00:00Z");
+  const bills = DEMO_RECURRING_BILLS.map((b, i) =>
+    i === 0 ? { ...b, lastPaidMonth: "2026-12" } : b
+  );
+  const summary = calculateFreeToSpend(DEMO_ACCOUNTS, DEMO_TRANSACTIONS, bills, 5, today);
+  // Conta livre 1450 - apenas bill-2 (50) = 1400
+  assert.equal(summary.freeToSpend, 1400);
+});
+
+test("buildMonthlyFlowSeries agrega transações reais nos respectivos meses", () => {
+  const ref = new Date("2026-12-10T12:00:00Z");
+  const txs = [
+    { ...DEMO_TRANSACTIONS[0], occurredAt: "2026-11-05T12:00:00Z", amount: 2000 },
+    { ...DEMO_TRANSACTIONS[1], occurredAt: "2026-12-02T12:00:00Z", amount: 50 },
+  ];
+  const series = buildMonthlyFlowSeries(txs, 6, ref);
+  assert.equal(series.length, 6);
+  assert.equal(series[4].monthKey, "2026-11");
+  assert.equal(series[4].entradas, 2000);
+  assert.equal(series[5].monthKey, "2026-12");
+  assert.equal(series[5].gastos, 50);
+});
+
+test("buildEquitySeries calcula evolução patrimonial sem valores chumbados", () => {
+  const series = buildEquitySeries(DEMO_ACCOUNTS, DEMO_TRANSACTIONS, DEMO_CONTRIBUTIONS, 4, new Date("2026-12-08T12:00:00Z"));
+  assert.equal(series.length, 4);
+  assert.equal(series[3].patrimonio, 9850); // 1450 + 6000 + 2400
+});
+
+test("buildMonthlyCalendarEvents mapeia vencimentos, fechamento de cartão e gastos", () => {
+  const events = buildMonthlyCalendarEvents(
+    DEMO_RECURRING_BILLS,
+    DEMO_ACCOUNTS,
+    [{ ...DEMO_TRANSACTIONS[1], occurredAt: "2026-12-08T10:00:00Z" }],
+    2026,
+    11
+  );
+  assert.ok(events[15]?.some((e) => e.kind === "bill_due"));
+  assert.ok(events[12]?.some((e) => e.kind === "card_closing"));
+  assert.ok(events[8]?.some((e) => e.kind === "expense"));
+});
+
+test("exportTransactionsToCsv gera CSV com BOM e proteção contra formula injection", () => {
+  const csv = exportTransactionsToCsv(
+    [{ ...DEMO_TRANSACTIONS[1], description: "=CMD()" }],
+    DEMO_ACCOUNTS,
+    DEMO_CATEGORIES
+  );
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.ok(csv.includes(`"'=CMD()"`));
+});
