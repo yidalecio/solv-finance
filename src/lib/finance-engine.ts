@@ -68,12 +68,12 @@ export function calculateFreeToSpend(
     .filter((a) => a.type === "credit_card")
     .reduce((sum, a) => sum + Math.abs(Math.min(0, a.balance)), 0);
 
+  const monthPrefix = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   const currentDay = today.getDate();
   const pendingBills = recurringBills
-    .filter((b) => b.active && b.dueDay >= currentDay)
+    .filter((b) => b.active && b.dueDay >= currentDay && b.lastPaidMonth !== monthPrefix)
     .reduce((sum, b) => sum + b.amount, 0);
 
-  const monthPrefix = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   const monthTxs = transactions.filter((t) => t.occurredAt.startsWith(monthPrefix));
 
   const monthlyIncome = monthTxs
@@ -436,4 +436,210 @@ export function parseOfxOrCsv(
       };
     })
     .filter((t): t is Transaction => t !== null);
+}
+
+export interface MonthlyFlowBucket {
+  monthKey: string;
+  name: string;
+  entradas: number;
+  gastos: number;
+  guardado: number;
+}
+
+export function buildMonthlyFlowSeries(
+  transactions: Transaction[],
+  monthsBack = 6,
+  referenceDate = new Date()
+): MonthlyFlowBucket[] {
+  const buckets: MonthlyFlowBucket[] = [];
+  for (let i = monthsBack - 1; i >= 0; i--) {
+    const d = new Date(referenceDate.getFullYear(), referenceDate.getMonth() - i, 1);
+    const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const name = d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+    buckets.push({
+      monthKey,
+      name: name.charAt(0).toUpperCase() + name.slice(1),
+      entradas: 0,
+      gastos: 0,
+      guardado: 0,
+    });
+  }
+
+  for (const tx of transactions) {
+    const key = tx.occurredAt.slice(0, 7);
+    const bucket = buckets.find((b) => b.monthKey === key);
+    if (!bucket) continue;
+
+    if (tx.type === "income") {
+      bucket.entradas = Math.round((bucket.entradas + tx.amount) * 100) / 100;
+    } else if (tx.type === "expense") {
+      const share = tx.scope === "shared" ? tx.splitRatioOwner : 1;
+      bucket.gastos = Math.round((bucket.gastos + tx.amount * share) * 100) / 100;
+    } else if (tx.type === "goal_deposit") {
+      bucket.guardado = Math.round((bucket.guardado + tx.amount) * 100) / 100;
+    }
+  }
+
+  return buckets;
+}
+
+export interface EquityBucket {
+  monthKey: string;
+  name: string;
+  patrimonio: number;
+}
+
+export function buildEquitySeries(
+  accounts: Account[],
+  transactions: Transaction[],
+  contributions: GoalContribution[],
+  monthsBack = 6,
+  referenceDate = new Date()
+): EquityBucket[] {
+  const currentTotal = accounts
+    .filter((a) => a.type === "savings_pot" || a.type === "checking")
+    .reduce((sum, a) => sum + Math.max(0, a.balance), 0);
+
+  const monthKeys: Array<{ monthKey: string; name: string }> = [];
+  for (let i = monthsBack - 1; i >= 0; i--) {
+    const d = new Date(referenceDate.getFullYear(), referenceDate.getMonth() - i, 1);
+    const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const rawName = d.toLocaleDateString("pt-BR", { month: "short" }).replace(".", "");
+    monthKeys.push({
+      monthKey,
+      name: rawName.charAt(0).toUpperCase() + rawName.slice(1),
+    });
+  }
+
+  const netChangeByMonth = new Map<string, number>();
+  for (const tx of transactions) {
+    const key = tx.occurredAt.slice(0, 7);
+    const prev = netChangeByMonth.get(key) ?? 0;
+    if (tx.type === "goal_deposit" || tx.type === "income") {
+      netChangeByMonth.set(key, prev + tx.amount);
+    } else if (tx.type === "expense") {
+      netChangeByMonth.set(key, prev - tx.amount);
+    }
+  }
+  for (const c of contributions) {
+    if (c.status !== "confirmed") continue;
+    const key = c.contributedAt.slice(0, 7);
+    if (!transactions.some((t) => t.type === "goal_deposit" && t.occurredAt.slice(0, 7) === key)) {
+      netChangeByMonth.set(key, (netChangeByMonth.get(key) ?? 0) + c.amount);
+    }
+  }
+
+  const result: EquityBucket[] = new Array(monthKeys.length);
+  let running = currentTotal;
+  for (let i = monthKeys.length - 1; i >= 0; i--) {
+    const { monthKey, name } = monthKeys[i];
+    result[i] = {
+      monthKey,
+      name,
+      patrimonio: Math.max(0, Math.round(running * 100) / 100),
+    };
+    running -= netChangeByMonth.get(monthKey) ?? 0;
+  }
+
+  return result;
+}
+
+export interface CalendarEvent {
+  day: number;
+  kind: "bill_due" | "card_closing" | "card_due" | "expense";
+  title: string;
+  amount?: number;
+}
+
+export function buildMonthlyCalendarEvents(
+  recurringBills: RecurringBill[],
+  accounts: Account[],
+  transactions: Transaction[],
+  year: number,
+  monthZeroIndexed: number
+): Record<number, CalendarEvent[]> {
+  const map: Record<number, CalendarEvent[]> = {};
+  const push = (day: number, ev: CalendarEvent) => {
+    if (day < 1 || day > 31) return;
+    if (!map[day]) map[day] = [];
+    map[day].push(ev);
+  };
+
+  for (const bill of recurringBills) {
+    if (!bill.active) continue;
+    push(bill.dueDay, {
+      day: bill.dueDay,
+      kind: "bill_due",
+      title: bill.title,
+      amount: bill.amount,
+    });
+  }
+
+  for (const acc of accounts) {
+    if (acc.type !== "credit_card") continue;
+    if (acc.closingDay) {
+      push(acc.closingDay, {
+        day: acc.closingDay,
+        kind: "card_closing",
+        title: `Fecha ${acc.name}`,
+      });
+    }
+    if (acc.dueDay) {
+      push(acc.dueDay, {
+        day: acc.dueDay,
+        kind: "card_due",
+        title: `Vence ${acc.name}`,
+        amount: Math.abs(Math.min(0, acc.balance)),
+      });
+    }
+  }
+
+  const prefix = `${year}-${String(monthZeroIndexed + 1).padStart(2, "0")}`;
+  for (const tx of transactions) {
+    if (tx.type !== "expense" || !tx.occurredAt.startsWith(prefix)) continue;
+    const day = Number(tx.occurredAt.slice(8, 10));
+    if (!Number.isNaN(day)) {
+      push(day, {
+        day,
+        kind: "expense",
+        title: tx.description,
+        amount: tx.amount,
+      });
+    }
+  }
+
+  return map;
+}
+
+function sanitizeCsvCell(raw: string): string {
+  const trimmed = raw.replace(/"/g, '""');
+  const guarded = /^[=+\-@]/.test(trimmed) ? `'${trimmed}` : trimmed;
+  return `"${guarded}"`;
+}
+
+export function exportTransactionsToCsv(
+  transactions: Transaction[],
+  accounts: Account[],
+  categories: Category[]
+): string {
+  const accMap = new Map(accounts.map((a) => [a.id, a.name]));
+  const catMap = new Map(categories.map((c) => [c.id, c.name]));
+  const header = ["Data", "Tipo", "Descricao", "Valor", "Conta", "Categoria", "Escopo", "Origem"].join(";");
+
+  const rows = transactions.map((tx) => {
+    const date = tx.occurredAt.slice(0, 10);
+    const signed = tx.type === "expense" ? -tx.amount : tx.amount;
+    return [
+      sanitizeCsvCell(date),
+      sanitizeCsvCell(tx.type),
+      sanitizeCsvCell(tx.description),
+      sanitizeCsvCell(signed.toFixed(2).replace(".", ",")),
+      sanitizeCsvCell(tx.accountId ? (accMap.get(tx.accountId) ?? "") : ""),
+      sanitizeCsvCell(tx.categoryId ? (catMap.get(tx.categoryId) ?? "") : ""),
+      sanitizeCsvCell(tx.scope),
+      sanitizeCsvCell(tx.source),
+    ].join(";");
+  });
+
+  return `\uFEFF${[header, ...rows].join("\n")}`;
 }

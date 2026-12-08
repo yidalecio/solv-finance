@@ -9,6 +9,7 @@ export type TransactionSource = "manual" | "telegram" | "pluggy" | "ofx";
 export interface Profile {
   id: string;
   fullName: string;
+  avatarEmoji?: string;
   avatarUrl?: string;
   coupleId?: string;
   monthlyIncomeNet: number;
@@ -109,6 +110,7 @@ export interface RecurringBill {
   categoryId?: string;
   accountId?: string;
   active: boolean;
+  lastPaidMonth?: string;
 }
 
 export interface FreeToSpendSummary {
