@@ -10,6 +10,7 @@ import {
   Heart,
   Home,
   Landmark,
+  LogIn,
   Moon,
   Plus,
   Sun,
@@ -17,6 +18,7 @@ import {
 import { BRAND } from "@/config/brand";
 import { useFinance } from "@/context/FinanceContext";
 import { QuickAddSheet } from "@/components/QuickAddSheet";
+import { ProfileSheet } from "@/components/ProfileSheet";
 
 const NAV_ITEMS = [
   { href: "/", label: "Início", icon: Home },
@@ -27,8 +29,9 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isDemoMode, hideValues, theme, toggleHideValues, toggleTheme } = useFinance();
+  const { profile, isDemoMode, hideValues, theme, toggleHideValues, toggleTheme } = useFinance();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   if (pathname === "/login") {
     return <>{children}</>;
@@ -91,15 +94,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emeraldAccent/15 text-emeraldAccent font-bold lg:hidden">
                 {BRAND.monogram}
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-base font-bold tracking-tight lg:hidden">
-                    {BRAND.name}
-                  </span>
-                  <span className="rounded-full border border-borderSubtle bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
-                    {isDemoMode ? "Demo local" : "Ao vivo"}
-                  </span>
-                </div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-bold tracking-tight lg:hidden">
+                  {BRAND.name}
+                </span>
+                <span className="rounded-full border border-borderSubtle bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
+                  {isDemoMode ? "Demo" : "Ao vivo"}
+                </span>
               </div>
             </div>
 
@@ -120,12 +121,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
               </button>
-              <Link
-                href="/login"
-                className="hidden sm:inline-flex min-h-[44px] items-center rounded-xl border border-borderSubtle bg-surface px-3.5 text-xs font-medium text-muted hover:text-ink"
-              >
-                {isDemoMode ? "Conectar conta" : "Conta"}
-              </Link>
+
+              {isDemoMode ? (
+                <Link
+                  href="/login"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emeraldAccent/40 bg-emeraldAccent/10 px-3 text-xs font-semibold text-emeraldAccent"
+                >
+                  <LogIn className="h-4 w-4" />
+                  <span>Entrar</span>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen(true)}
+                  aria-label="Abrir perfil"
+                  className="flex h-11 items-center gap-2 rounded-xl border border-borderSubtle bg-surface px-2.5 text-xs font-semibold text-ink"
+                >
+                  <span className="text-base">{profile.avatarEmoji ?? "🙂"}</span>
+                  <span className="hidden sm:inline">{profile.fullName.split(" ")[0]}</span>
+                </button>
+              )}
             </div>
           </div>
         </header>
@@ -191,6 +206,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
+      <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} />
     </div>
   );
 }
