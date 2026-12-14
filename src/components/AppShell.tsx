@@ -29,7 +29,7 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { profile, isDemoMode, hideValues, theme, toggleHideValues, toggleTheme } = useFinance();
+  const { profile, isDemoMode, isLoading, hideValues, theme, toggleHideValues, toggleTheme } = useFinance();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -49,7 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div>
               <p className="text-base font-bold tracking-tight">{BRAND.name}</p>
               <p className="text-xs text-muted">
-                {isDemoMode ? "Modo Demo" : "Sincronizado"}
+                {isLoading ? "Carregando..." : isDemoMode ? "Modo Demo" : "Sincronizado"}
               </p>
             </div>
           </div>
@@ -99,7 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {BRAND.name}
                 </span>
                 <span className="rounded-full border border-borderSubtle bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
-                  {isDemoMode ? "Demo" : "Ao vivo"}
+                  {isLoading ? "Conectando" : isDemoMode ? "Demo" : "Ao vivo"}
                 </span>
               </div>
             </div>
@@ -146,7 +146,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="mx-auto max-w-4xl px-4 pt-4 pb-safe-nav lg:pb-10">
-          {children}
+          {isLoading ? (
+            <div className="space-y-4 animate-pulse" aria-label="Carregando dados">
+              <div className="h-32 rounded-2xl bg-surface border border-borderSubtle" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="h-24 rounded-2xl bg-surface border border-borderSubtle" />
+                <div className="h-24 rounded-2xl bg-surface border border-borderSubtle" />
+              </div>
+              <div className="h-44 rounded-2xl bg-surface border border-borderSubtle" />
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
 
