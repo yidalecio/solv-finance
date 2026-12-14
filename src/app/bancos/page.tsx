@@ -11,7 +11,6 @@ import {
   CreditCard,
   Download,
   FileUp,
-  Landmark,
   Lock,
   Pencil,
   Plus,
@@ -630,24 +629,6 @@ export default function BancosPage() {
               {copiedKey === "tg" ? <Check className="h-4 w-4 text-emeraldAccent" /> : <Copy className="h-4 w-4" />}
             </button>
           </div>
-        </div>
-
-        <div className="rounded-3xl border border-borderSubtle bg-surface p-4">
-          <div className="flex items-center gap-2 text-sm font-bold">
-            <Landmark className="h-4 w-4 text-amberAccent" />
-            Open Finance (Fase 3)
-          </div>
-          <p className="mt-1.5 text-xs text-muted">
-            Conexão automática via Meu Pluggy para Inter, Santander, PicPay e 99Pay.
-          </p>
-          <button
-            type="button"
-            disabled
-            className="mt-3 flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-borderSubtle bg-elevated text-xs font-semibold text-muted"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Disponível na Fase 3
-          </button>
         </div>
       </section>
 
