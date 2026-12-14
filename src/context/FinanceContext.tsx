@@ -127,6 +127,7 @@ interface FinanceContextValue extends FinanceState {
   toggleAccountProtected: (accountId: string) => Promise<void>;
   linkAccountToGoal: (accountId: string, goalId?: string) => Promise<void>;
   importTransactionsBatch: (incoming: Transaction[]) => Promise<{ inserted: number; merged: number }>;
+  refreshData: () => Promise<void>;
   resetDemoState: () => void;
 }
 
@@ -1243,6 +1244,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toggleAccountProtected,
         linkAccountToGoal,
         importTransactionsBatch,
+        refreshData: loadFromStorageOrSupabase,
         resetDemoState,
       }}
     >

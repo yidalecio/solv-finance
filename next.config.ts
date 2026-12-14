@@ -2,11 +2,12 @@ import type { NextConfig } from "next";
 
 const cspHeader = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.pluggy.ai",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://cdn.pluggy.ai",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.pluggy.ai https://cdn.pluggy.ai https://connect.pluggy.ai",
+  "frame-src 'self' https://connect.pluggy.ai",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
