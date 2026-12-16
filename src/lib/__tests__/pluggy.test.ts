@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  formatInstitutionLabel,
   mapPluggyAccountType,
+  mapPluggyCategoryName,
   mapPluggyInstitution,
   mapPluggyTransaction,
 } from "../pluggy";
@@ -57,4 +59,30 @@ test("mapPluggyTransaction normaliza débito, crédito e externalId", () => {
 
   assert.equal(credit.type, "income");
   assert.equal(credit.amount, 500);
+});
+
+test("mapPluggyTransaction detecta Same person transfer e mapeia categorias", () => {
+  const ownTransfer = mapPluggyTransaction(
+    {
+      id: "pluggy-tx-3",
+      accountId: "acc-1",
+      description: "Pix enviado - Francisco Idalecio",
+      amount: -200,
+      date: "2026-12-14T12:00:00Z",
+      type: "DEBIT",
+      category: "Same person transfer",
+    },
+    "local-acc-1",
+    "checking"
+  );
+
+  assert.equal(ownTransfer.type, "transfer");
+  assert.equal(ownTransfer.suggestedCategoryName, null);
+
+  assert.equal(mapPluggyCategoryName("Eating out"), "Alimentação");
+  assert.equal(mapPluggyCategoryName("Groceries"), "Alimentação");
+  assert.equal(mapPluggyCategoryName("Shopping"), "Compras");
+  assert.equal(mapPluggyCategoryName("Healthcare"), "Saúde");
+  assert.equal(mapPluggyCategoryName("Proceeds interests and dividends"), "Salário & Renda");
+  assert.equal(formatInstitutionLabel("picpay", "MeuPluggy"), "PicPay");
 });

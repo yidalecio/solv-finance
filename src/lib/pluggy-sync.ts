@@ -2,14 +2,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { reconcileIncomingTransactions } from "@/lib/finance-engine";
 import {
   fetchPluggyAccounts,
+  fetchPluggyInvestments,
   fetchPluggyItem,
   fetchPluggyTransactions,
+  formatInstitutionLabel,
   getPluggyApiKey,
   mapPluggyAccountType,
   mapPluggyInstitution,
   mapPluggyTransaction,
 } from "@/lib/pluggy";
-import type { Transaction } from "@/types/finance";
+import type { Institution, Transaction } from "@/types/finance";
 
 export interface SyncPluggyResult {
   syncedItems: number;
@@ -70,6 +72,18 @@ export async function syncPluggyForUser(
     splitRatioOwner: Number(r.split_ratio_owner ?? 0.5),
   }));
 
+  const { data: categoryRows } = await supabase
+    .from("categories")
+    .select("id, name")
+    .eq("user_id", userId);
+
+  const categoryIdByName = new Map<string, string>();
+  for (const cat of categoryRows ?? []) {
+    if (cat.name && cat.id) {
+      categoryIdByName.set(String(cat.name).toLowerCase(), String(cat.id));
+    }
+  }
+
   let syncedAccounts = 0;
   let importedTransactions = 0;
   let reconciledCount = 0;
@@ -77,32 +91,46 @@ export async function syncPluggyForUser(
 
   for (const item of items) {
     const remoteItem = await fetchPluggyItem(apiKey, item.pluggy_item_id);
-    const connectorName = remoteItem.connector?.name || item.connector_name || "Open Finance";
-    const institution = mapPluggyInstitution(connectorName);
+    const rawConnectorName = remoteItem.connector?.name || item.connector_name || "Open Finance";
+    const connectorInstitution = mapPluggyInstitution(rawConnectorName);
+    let detectedInstitution: Institution = connectorInstitution;
 
     const remoteAccounts = await fetchPluggyAccounts(apiKey, item.pluggy_item_id);
 
     for (const remoteAcc of remoteAccounts) {
       const accType = mapPluggyAccountType(remoteAcc.type, remoteAcc.subtype);
+      const accountInstitution =
+        connectorInstitution !== "other"
+          ? connectorInstitution
+          : mapPluggyInstitution(remoteAcc.name || "");
+
+      if (detectedInstitution === "other" && accountInstitution !== "other") {
+        detectedInstitution = accountInstitution;
+      }
+
       const normalizedBalance =
         accType === "credit_card" ? -Math.abs(remoteAcc.balance) : remoteAcc.balance;
 
       const { data: existingAcc } = await supabase
         .from("accounts")
-        .select("id, linked_goal_id, name")
+        .select("id, linked_goal_id, name, institution")
         .eq("user_id", userId)
         .eq("pluggy_account_id", remoteAcc.id)
         .maybeSingle();
 
       let localAccountId = existingAcc?.id as string | undefined;
       const linkedGoalId = existingAcc?.linked_goal_id as string | null | undefined;
-      const localAccountName = existingAcc?.name || remoteAcc.name || connectorName;
+      const localAccountName = existingAcc?.name || remoteAcc.name || rawConnectorName;
 
       if (localAccountId) {
         await supabase
           .from("accounts")
           .update({
             balance: normalizedBalance,
+            institution:
+              existingAcc?.institution === "other" && accountInstitution !== "other"
+                ? accountInstitution
+                : existingAcc?.institution,
             credit_limit: remoteAcc.creditData?.creditLimit ?? null,
             pluggy_item_id: item.pluggy_item_id,
           })
@@ -112,8 +140,8 @@ export async function syncPluggyForUser(
           .from("accounts")
           .insert({
             user_id: userId,
-            name: remoteAcc.name || connectorName,
-            institution,
+            name: remoteAcc.name || rawConnectorName,
+            institution: accountInstitution,
             type: accType,
             balance: normalizedBalance,
             cdi_percent: accType === "savings_pot" ? 100 : 0,
@@ -133,14 +161,28 @@ export async function syncPluggyForUser(
       if (!localAccountId) continue;
 
       const remoteTxs = await fetchPluggyTransactions(apiKey, remoteAcc.id, fromDate);
+      const categoryByExternalId = new Map<string, string | null>();
       const mappedIncoming: Transaction[] = remoteTxs.map((tx) => {
         const base = mapPluggyTransaction(tx, localAccountId, accType);
+        const matchedCategoryId = base.suggestedCategoryName
+          ? (categoryIdByName.get(base.suggestedCategoryName.toLowerCase()) ?? null)
+          : null;
+        categoryByExternalId.set(base.externalId, matchedCategoryId);
+
         return {
           id: `pluggy-${tx.id}`,
           userId,
           scope: "personal",
           splitRatioOwner: 0.5,
-          ...base,
+          categoryId: matchedCategoryId ?? undefined,
+          accountId: base.accountId,
+          type: base.type,
+          amount: base.amount,
+          description: base.description,
+          occurredAt: base.occurredAt,
+          paymentMethod: base.paymentMethod,
+          source: base.source,
+          externalId: base.externalId,
         };
       });
 
@@ -153,6 +195,7 @@ export async function syncPluggyForUser(
         const rowsToInsert = toInsert.map((tx) => ({
           user_id: userId,
           account_id: tx.accountId,
+          category_id: tx.externalId ? (categoryByExternalId.get(tx.externalId) ?? null) : null,
           scope: "personal",
           type: tx.type,
           amount: tx.amount,
@@ -170,6 +213,7 @@ export async function syncPluggyForUser(
         if (txInsertErr) throw txInsertErr;
 
         importedTransactions += rowsToInsert.length;
+        existingTransactions.push(...toInsert);
 
         // Se a conta está vinculada a uma meta do casal e entrou um depósito, cria sugestão pendente
         if (linkedGoalId) {
@@ -210,10 +254,90 @@ export async function syncPluggyForUser(
       }
     }
 
+    // Sincroniza investimentos (CDBs/Cofrinhos e Ações/FIIs) como Reserva Blindada
+    try {
+      const remoteInvestments = await fetchPluggyInvestments(apiKey, item.pluggy_item_id);
+      let fixedTotal = 0;
+      let equityTotal = 0;
+
+      for (const inv of remoteInvestments) {
+        const bal = Number(inv.balance ?? 0);
+        if (bal <= 0) continue;
+
+        if (detectedInstitution === "other" && inv.institution?.name) {
+          const fromInv = mapPluggyInstitution(inv.institution.name);
+          if (fromInv !== "other") detectedInstitution = fromInv;
+        }
+
+        if (inv.type === "EQUITY" || inv.type === "ETF" || inv.type === "OTHER") {
+          equityTotal += bal;
+        } else {
+          fixedTotal += bal;
+        }
+      }
+
+      const instLabel = formatInstitutionLabel(detectedInstitution, rawConnectorName);
+      const investmentBuckets = [
+        {
+          pluggyAccId: `inv-fixed:${item.pluggy_item_id}`,
+          name: `Reserva ${instLabel} (CDBs)`,
+          total: Math.round(fixedTotal * 100) / 100,
+          cdiPercent: 100,
+        },
+        {
+          pluggyAccId: `inv-equity:${item.pluggy_item_id}`,
+          name: `Investimentos ${instLabel}`,
+          total: Math.round(equityTotal * 100) / 100,
+          cdiPercent: 0,
+        },
+      ];
+
+      for (const bucket of investmentBuckets) {
+        const { data: existingInvAcc } = await supabase
+          .from("accounts")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("pluggy_account_id", bucket.pluggyAccId)
+          .maybeSingle();
+
+        if (existingInvAcc?.id) {
+          await supabase
+            .from("accounts")
+            .update({
+              balance: bucket.total,
+              institution: detectedInstitution,
+              pluggy_item_id: item.pluggy_item_id,
+            })
+            .eq("id", existingInvAcc.id);
+          syncedAccounts += 1;
+        } else if (bucket.total > 0) {
+          const { error: invInsertErr } = await supabase.from("accounts").insert({
+            user_id: userId,
+            name: bucket.name,
+            institution: detectedInstitution,
+            type: "savings_pot",
+            balance: bucket.total,
+            cdi_percent: bucket.cdiPercent,
+            is_protected: true,
+            pluggy_account_id: bucket.pluggyAccId,
+            pluggy_item_id: item.pluggy_item_id,
+          });
+          if (!invInsertErr) syncedAccounts += 1;
+        }
+      }
+    } catch {
+      // Alguns conectores podem não expor /investments; não impede o sync principal.
+    }
+
+    const displayConnectorName =
+      rawConnectorName.toLowerCase().includes("meupluggy") && detectedInstitution !== "other"
+        ? `MeuPluggy (${formatInstitutionLabel(detectedInstitution, rawConnectorName)})`
+        : rawConnectorName;
+
     await supabase
       .from("pluggy_items")
       .update({
-        connector_name: connectorName,
+        connector_name: displayConnectorName,
         status: remoteItem.status || "UPDATED",
         last_synced_at: new Date().toISOString(),
       })

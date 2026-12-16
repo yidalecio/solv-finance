@@ -112,17 +112,22 @@ export function OpenFinanceCard() {
             const saveData = (await saveRes.json()) as {
               ok?: boolean;
               error?: string;
+              syncWarning?: string;
               syncResult?: { syncedAccounts: number; importedTransactions: number };
             };
             if (!saveRes.ok) throw new Error(saveData.error || "Erro ao salvar conexão.");
 
             await fetchItems();
             await refreshData();
-            const countAcc = saveData.syncResult?.syncedAccounts ?? 0;
-            const countTx = saveData.syncResult?.importedTransactions ?? 0;
-            setStatusMsg(
-              `Conectado! ${countAcc} conta(s) atualizada(s) e ${countTx} lançamento(s) importado(s).`
-            );
+            if (saveData.syncWarning) {
+              setStatusMsg(`Conexão salva, mas houve aviso na sincronização: ${saveData.syncWarning}`);
+            } else {
+              const countAcc = saveData.syncResult?.syncedAccounts ?? 0;
+              const countTx = saveData.syncResult?.importedTransactions ?? 0;
+              setStatusMsg(
+                `Conectado! ${countAcc} conta(s) atualizada(s) e ${countTx} lançamento(s) importado(s).`
+              );
+            }
           } catch (err) {
             setStatusMsg(err instanceof Error ? err.message : "Erro ao salvar conexão.");
           } finally {
@@ -191,7 +196,11 @@ export function OpenFinanceCard() {
           autoSync: true,
         }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        syncWarning?: string;
+        syncResult?: { syncedAccounts: number; importedTransactions: number };
+      };
       if (!res.ok) throw new Error(data.error || "Não foi possível vincular o Item ID.");
 
       setManualItemId("");
@@ -199,7 +208,15 @@ export function OpenFinanceCard() {
       setManualOpen(false);
       await fetchItems();
       await refreshData();
-      setStatusMsg("Conexão vinculada e sincronizada!");
+      if (data.syncWarning) {
+        setStatusMsg(`Conexão vinculada, mas houve aviso na sincronização: ${data.syncWarning}`);
+      } else {
+        const countAcc = data.syncResult?.syncedAccounts ?? 0;
+        const countTx = data.syncResult?.importedTransactions ?? 0;
+        setStatusMsg(
+          `Conexão vinculada! ${countAcc} conta(s) e ${countTx} lançamento(s) sincronizado(s).`
+        );
+      }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Erro ao vincular Item ID.");
     } finally {

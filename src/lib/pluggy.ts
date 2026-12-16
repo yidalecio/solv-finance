@@ -26,6 +26,21 @@ export interface PluggyAccountResponse {
   } | null;
 }
 
+export interface PluggyInvestmentResponse {
+  id: string;
+  itemId: string;
+  name: string;
+  code?: string | null;
+  type: "COE" | "EQUITY" | "ETF" | "FIXED_INCOME" | "MUTUAL_FUND" | "SECURITY" | "OTHER" | string;
+  subtype?: string | null;
+  balance: number;
+  amount?: number | null;
+  status?: string | null;
+  institution?: {
+    name?: string | null;
+  } | null;
+}
+
 export interface PluggyTransactionResponse {
   id: string;
   accountId: string;
@@ -108,6 +123,12 @@ export async function fetchPluggyAccounts(
   return data.results ?? [];
 }
 
+interface PluggyPaginatedResponse<T> {
+  results?: T[];
+  next?: string | null;
+}
+
+/** Fetch transactions using Pluggy v2 cursor pagination (up to 5 pages per sync). */
 export async function fetchPluggyTransactions(
   apiKey: string,
   accountId: string,
@@ -118,13 +139,56 @@ export async function fetchPluggyTransactions(
     from: fromIso,
     pageSize: "100",
   });
-  const data = await pluggyFetch<{ results?: PluggyTransactionResponse[] }>(
-    `/transactions?${params.toString()}`,
-    { headers: { "X-API-KEY": apiKey } }
-  );
-  return data.results ?? [];
+
+  const all: PluggyTransactionResponse[] = [];
+  let nextPath: string | null = `/v2/transactions?${params.toString()}`;
+  let pages = 0;
+
+  while (nextPath && pages < 5) {
+    const data: PluggyPaginatedResponse<PluggyTransactionResponse> = await pluggyFetch(
+      nextPath,
+      { headers: { "X-API-KEY": apiKey } }
+    );
+    if (data.results?.length) {
+      all.push(...data.results);
+    }
+    nextPath = data.next ? `/v2/transactions${data.next}` : null;
+    pages += 1;
+  }
+
+  return all;
 }
 
+/** Fetch investments for an item using Pluggy v2 cursor pagination. */
+export async function fetchPluggyInvestments(
+  apiKey: string,
+  itemId: string
+): Promise<PluggyInvestmentResponse[]> {
+  const params = new URLSearchParams({
+    itemId,
+    pageSize: "100",
+  });
+
+  const all: PluggyInvestmentResponse[] = [];
+  let nextPath: string | null = `/v2/investments?${params.toString()}`;
+  let pages = 0;
+
+  while (nextPath && pages < 5) {
+    const data: PluggyPaginatedResponse<PluggyInvestmentResponse> = await pluggyFetch(
+      nextPath,
+      { headers: { "X-API-KEY": apiKey } }
+    );
+    if (data.results?.length) {
+      all.push(...data.results);
+    }
+    nextPath = data.next ? `/v2/investments${data.next}` : null;
+    pages += 1;
+  }
+
+  return all;
+}
+
+/** Map Pluggy institution or account name to Solv's Institution enum. */
 export function mapPluggyInstitution(connectorName: string): Institution {
   const lower = connectorName.toLowerCase();
   if (lower.includes("inter")) return "inter";
@@ -135,10 +199,57 @@ export function mapPluggyInstitution(connectorName: string): Institution {
   return "other";
 }
 
+export function formatInstitutionLabel(institution: Institution, fallback: string): string {
+  switch (institution) {
+    case "inter":
+      return "Inter";
+    case "santander":
+      return "Santander";
+    case "picpay":
+      return "PicPay";
+    case "99pay":
+      return "99Pay";
+    case "nubank":
+      return "Nubank";
+    default:
+      return fallback;
+  }
+}
+
 export function mapPluggyAccountType(type: string, subtype?: string): AccountType {
   if (type === "CREDIT" || subtype === "CREDIT_CARD") return "credit_card";
   if (subtype === "SAVINGS_ACCOUNT" || subtype === "SAVINGS") return "savings_pot";
   return "checking";
+}
+
+/** Map Pluggy category strings to Solv's default PT-BR category names. */
+export function mapPluggyCategoryName(pluggyCategory?: string | null): string | null {
+  if (!pluggyCategory) return null;
+  const c = pluggyCategory.toLowerCase();
+
+  if (c.includes("same person transfer")) return null;
+  if (c.includes("eating out") || c.includes("groceries") || c.includes("food") || c.includes("restaurant")) {
+    return "Alimentação";
+  }
+  if (c.includes("transport") || c.includes("taxi") || c.includes("fuel") || c.includes("parking")) {
+    return "Transporte";
+  }
+  if (c.includes("housing") || c.includes("utilities") || c.includes("internet") || c.includes("telecom")) {
+    return "Moradia & Contas";
+  }
+  if (c.includes("leisure") || c.includes("entertainment") || c.includes("travel") || c.includes("airport")) {
+    return "Lazer";
+  }
+  if (c.includes("healthcare") || c.includes("health") || c.includes("pharmacy")) {
+    return "Saúde";
+  }
+  if (c.includes("shopping") || c.includes("services")) {
+    return "Compras";
+  }
+  if (c.includes("salary") || c.includes("income") || c.includes("proceeds") || c.includes("dividend")) {
+    return "Salário & Renda";
+  }
+  return null;
 }
 
 export function mapPluggyTransaction(
@@ -154,21 +265,32 @@ export function mapPluggyTransaction(
   paymentMethod: string;
   source: "pluggy";
   externalId: string;
+  suggestedCategoryName: string | null;
 } {
+  const categoryLower = (tx.category || "").toLowerCase();
+  const isSamePersonTransfer = categoryLower.includes("same person transfer");
+
   // Pluggy sends DEBIT for outflows and CREDIT for inflows (except credit card refunds/payments)
   const isOutflow =
     localAccountType === "credit_card"
       ? tx.type === "DEBIT" || tx.amount > 0
       : tx.type === "DEBIT" || tx.amount < 0;
 
+  const type: TransactionType = isSamePersonTransfer
+    ? "transfer"
+    : isOutflow
+      ? "expense"
+      : "income";
+
   return {
     accountId: localAccountId,
-    type: isOutflow ? "expense" : "income",
+    type,
     amount: Math.round(Math.abs(tx.amount) * 100) / 100,
     description: (tx.description || tx.descriptionRaw || "Lançamento Open Finance").trim(),
     occurredAt: tx.date,
     paymentMethod: (tx.paymentData?.paymentMethod || "open_finance").toLowerCase(),
     source: "pluggy",
     externalId: tx.id,
+    suggestedCategoryName: mapPluggyCategoryName(tx.category),
   };
 }
