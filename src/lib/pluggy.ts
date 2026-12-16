@@ -134,11 +134,7 @@ export async function fetchPluggyTransactions(
   accountId: string,
   fromIso: string
 ): Promise<PluggyTransactionResponse[]> {
-  const params = new URLSearchParams({
-    accountId,
-    from: fromIso,
-    pageSize: "100",
-  });
+  const params = new URLSearchParams({ accountId });
 
   const all: PluggyTransactionResponse[] = [];
   let nextPath: string | null = `/v2/transactions?${params.toString()}`;
@@ -156,7 +152,7 @@ export async function fetchPluggyTransactions(
     pages += 1;
   }
 
-  return all;
+  return all.filter((tx) => tx.date.slice(0, 10) >= fromIso);
 }
 
 /** Fetch investments for an item using Pluggy v2 cursor pagination. */
@@ -164,10 +160,7 @@ export async function fetchPluggyInvestments(
   apiKey: string,
   itemId: string
 ): Promise<PluggyInvestmentResponse[]> {
-  const params = new URLSearchParams({
-    itemId,
-    pageSize: "100",
-  });
+  const params = new URLSearchParams({ itemId });
 
   const all: PluggyInvestmentResponse[] = [];
   let nextPath: string | null = `/v2/investments?${params.toString()}`;
