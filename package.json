@@ -1,6 +1,6 @@
 {
   "name": "solv-finance",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "PWA de gestão financeira pessoal e metas conjuntas para casais com Next.js, Supabase, Open Finance e Bot Telegram.",
   "scripts": {

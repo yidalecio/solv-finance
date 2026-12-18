@@ -33,12 +33,19 @@ export default function AnalyticsPage() {
     recurringBills,
     summary,
     hideValues,
+    isDemoMode,
     updateCategoryLimit,
+    refreshData,
   } = useFinance();
 
   const [monthOffset, setMonthOffset] = useState(0);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [limitInput, setLimitInput] = useState("");
+  const [aiInsights, setAiInsights] = useState<{ bullets: string[]; savingTip: string } | null>(null);
+  const [aiInsightsLoading, setAiInsightsLoading] = useState(false);
+  const [aiInsightsErr, setAiInsightsErr] = useState<string | null>(null);
+  const [aiCatBusy, setAiCatBusy] = useState(false);
+  const [aiCatStatus, setAiCatStatus] = useState<string | null>(null);
 
   const selectedDate = useMemo(() => {
     const now = new Date();
@@ -104,6 +111,66 @@ export default function AnalyticsPage() {
   ).getDate();
 
   const topCat = categoryStats[0];
+
+  const uncategorizedCount = useMemo(
+    () =>
+      transactions.filter(
+        (t) =>
+          t.type === "expense" &&
+          !t.categoryId &&
+          t.occurredAt.startsWith(selectedMonthKey)
+      ).length,
+    [transactions, selectedMonthKey]
+  );
+
+  const handleAiCategorize = async () => {
+    if (isDemoMode || aiCatBusy) return;
+    setAiCatBusy(true);
+    setAiCatStatus(null);
+    try {
+      const res = await fetch("/api/ai/categorize", { method: "POST" });
+      const data = (await res.json()) as {
+        categorized?: number;
+        skipped?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || "Falha ao categorizar.");
+      await refreshData();
+      setAiCatStatus(
+        `${data.categorized ?? 0} lançamento(s) categorizado(s) pela IA.`
+      );
+    } catch (err) {
+      setAiCatStatus(err instanceof Error ? err.message : "Erro ao categorizar.");
+    } finally {
+      setAiCatBusy(false);
+    }
+  };
+
+  const handleGenerateInsights = async (force = false) => {
+    if (isDemoMode || aiInsightsLoading) return;
+    setAiInsightsLoading(true);
+    setAiInsightsErr(null);
+    try {
+      const res = await fetch("/api/ai/insights", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ monthKey: selectedMonthKey, force }),
+      });
+      const data = (await res.json()) as {
+        bullets?: string[];
+        savingTip?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.bullets) {
+        throw new Error(data.error || "Não foi possível gerar análise.");
+      }
+      setAiInsights({ bullets: data.bullets, savingTip: data.savingTip ?? "" });
+    } catch (err) {
+      setAiInsightsErr(err instanceof Error ? err.message : "Erro ao gerar análise.");
+    } finally {
+      setAiInsightsLoading(false);
+    }
+  };
 
   const handleSaveLimit = async (catId: string) => {
     const num = parseFloat(limitInput.replace(",", "."));
@@ -174,6 +241,75 @@ export default function AnalyticsPage() {
             • Comprometimento em parcelas futuras no cartão está projetado para os próximos 6 meses abaixo.
           </li>
         </ul>
+
+        {!isDemoMode && uncategorizedCount > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={aiCatBusy}
+              onClick={handleAiCategorize}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emeraldAccent px-3 text-xs font-bold text-slate-950 disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {aiCatBusy
+                ? "Categorizando..."
+                : `✨ Categorizar com IA (${uncategorizedCount})`}
+            </button>
+            {aiCatStatus && <span className="text-xs text-muted">{aiCatStatus}</span>}
+          </div>
+        )}
+
+        {/* Análise da IA */}
+        <div className="mt-4 rounded-2xl border border-borderSubtle bg-surface/80 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-ink">✨ Análise da IA</span>
+            {!isDemoMode && (
+              <div className="flex gap-1.5">
+                {!aiInsights ? (
+                  <button
+                    type="button"
+                    disabled={aiInsightsLoading}
+                    onClick={() => void handleGenerateInsights(false)}
+                    className="rounded-lg border border-emeraldAccent/40 bg-emeraldAccent/10 px-2.5 py-1 text-[11px] font-semibold text-emeraldAccent disabled:opacity-50"
+                  >
+                    {aiInsightsLoading ? "Gerando..." : "Gerar"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={aiInsightsLoading}
+                    onClick={() => void handleGenerateInsights(true)}
+                    className="rounded-lg border border-borderSubtle bg-canvas px-2.5 py-1 text-[11px] font-semibold text-muted hover:text-ink disabled:opacity-50"
+                  >
+                    {aiInsightsLoading ? "Atualizando..." : "Atualizar"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {isDemoMode ? (
+            <p className="mt-1.5 text-xs text-muted">
+              Faça login para gerar análise personalizada com Gemini.
+            </p>
+          ) : aiInsightsErr ? (
+            <p className="mt-1.5 text-xs text-roseAccent">{aiInsightsErr}</p>
+          ) : aiInsights ? (
+            <div className="mt-2 space-y-1.5 text-xs text-ink/90">
+              {aiInsights.bullets.map((b, i) => (
+                <p key={i}>• {b}</p>
+              ))}
+              {aiInsights.savingTip && (
+                <p className="pt-1 font-medium text-emeraldAccent">
+                  💡 {aiInsights.savingTip}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="mt-1.5 text-xs text-muted">
+              Clique em <strong>Gerar</strong> para receber um diagnóstico em linguagem natural do mês.
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Fluxo de Caixa Mensal (Real) */}

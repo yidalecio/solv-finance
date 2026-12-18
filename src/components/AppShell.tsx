@@ -13,10 +13,12 @@ import {
   LogIn,
   Moon,
   Plus,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
 import { useFinance } from "@/context/FinanceContext";
+import { AiAssistantSheet } from "@/components/AiAssistantSheet";
 import { QuickAddSheet } from "@/components/QuickAddSheet";
 import { ProfileSheet } from "@/components/ProfileSheet";
 
@@ -32,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { profile, isDemoMode, isLoading, hideValues, theme, toggleHideValues, toggleTheme } = useFinance();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   if (pathname === "/login") {
     return <>{children}</>;
@@ -105,6 +108,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAiOpen(true)}
+                aria-label="Assistente IA"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-emeraldAccent/40 bg-emeraldAccent/10 text-emeraldAccent transition-colors active:scale-95 hover:bg-emeraldAccent/20"
+              >
+                <Sparkles className="h-5 w-5" />
+              </button>
               <button
                 type="button"
                 onClick={toggleHideValues}
@@ -218,6 +229,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} />
+      <AiAssistantSheet open={aiOpen} onClose={() => setAiOpen(false)} />
     </div>
   );
 }

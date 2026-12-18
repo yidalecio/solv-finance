@@ -18,7 +18,7 @@ export function QuickAddSheet({
   defaultTab = "expense",
   defaultGoalId,
 }: QuickAddSheetProps) {
-  const { accounts, categories, goals, addTransaction, addContribution } = useFinance();
+  const { accounts, categories, goals, isDemoMode, addTransaction, addContribution } = useFinance();
 
   const [magicText, setMagicText] = useState("");
   const [tab, setTab] = useState<"expense" | "income" | "goal_deposit">(defaultTab);
@@ -31,6 +31,8 @@ export function QuickAddSheet({
   const [scope, setScope] = useState<"personal" | "shared">("personal");
   const [splitRatio, setSplitRatio] = useState(0.5);
   const [saving, setSaving] = useState(false);
+  const [aiParsing, setAiParsing] = useState(false);
+  const [aiParseErr, setAiParseErr] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -44,6 +46,7 @@ export function QuickAddSheet({
 
   const handleMagicChange = (val: string) => {
     setMagicText(val);
+    setAiParseErr(null);
     if (val.trim().length < 3) return;
     const parsed = parseQuickEntryLocal(val, accounts, categories, goals);
     setTab(parsed.type);
@@ -54,6 +57,58 @@ export function QuickAddSheet({
     if (parsed.goalId) setGoalId(parsed.goalId);
     setInstallments(parsed.installments);
     setScope(parsed.scope);
+  };
+
+  const showAiParseBtn =
+    !isDemoMode &&
+    magicText.trim().length >= 4 &&
+    parseQuickEntryLocal(magicText, accounts, categories, goals).amount === null;
+
+  const handleAiParse = async () => {
+    if (aiParsing || !magicText.trim()) return;
+    setAiParsing(true);
+    setAiParseErr(null);
+    try {
+      const res = await fetch("/api/ai/parse-entry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: magicText.trim() }),
+      });
+      const data = (await res.json()) as {
+        type?: "expense" | "income" | "goal_deposit";
+        amount?: number;
+        description?: string;
+        accountName?: string | null;
+        categoryName?: string | null;
+        installments?: number;
+        scope?: "personal" | "shared";
+        error?: string;
+      };
+      if (!res.ok || !data.amount) {
+        throw new Error(data.error || "Não foi possível interpretar.");
+      }
+      if (data.type) setTab(data.type);
+      setAmount(String(data.amount));
+      if (data.description) setDescription(data.description);
+      if (data.accountName) {
+        const acc = accounts.find((a) =>
+          a.name.toLowerCase().includes(data.accountName!.toLowerCase())
+        );
+        if (acc) setAccountId(acc.id);
+      }
+      if (data.categoryName) {
+        const cat = categories.find((c) =>
+          c.name.toLowerCase().includes(data.categoryName!.toLowerCase())
+        );
+        if (cat) setCategoryId(cat.id);
+      }
+      if (data.installments) setInstallments(data.installments);
+      if (data.scope) setScope(data.scope);
+    } catch (err) {
+      setAiParseErr(err instanceof Error ? err.message : "Erro ao interpretar.");
+    } finally {
+      setAiParsing(false);
+    }
   };
 
   if (!open) return null;
@@ -132,6 +187,19 @@ export function QuickAddSheet({
             placeholder="Ex: 2 coxinhas 6 reais no inter"
             className="w-full rounded-xl border border-borderSubtle bg-canvas px-3 py-2.5 text-base text-ink placeholder:text-muted focus:border-emeraldAccent focus:outline-none"
           />
+          {showAiParseBtn && (
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={aiParsing}
+                onClick={handleAiParse}
+                className="rounded-lg bg-emeraldAccent px-2.5 py-1.5 text-[11px] font-bold text-slate-950 disabled:opacity-60"
+              >
+                {aiParsing ? "Interpretando..." : "✨ Interpretar com IA"}
+              </button>
+              {aiParseErr && <span className="text-[11px] text-roseAccent">{aiParseErr}</span>}
+            </div>
+          )}
         </div>
 
         {/* Abas */}

@@ -2,6 +2,12 @@
 
 Todas as mudanças notáveis do **Solv (`solv-finance`)** serão documentadas neste arquivo.
 
+## [0.3.0] - 2026-12-18
+
+### Added
+- **Categorização Inteligente & Regras (`005_smart_categorization_ai.sql`):** Edição de lançamentos (`TransactionEditSheet`) aprende regras em `public.category_rules` (aplicando em lançamentos parecidos e futuras sincronizações Pluggy).
+- **Assistente Financeiro com IA (Gemini):** Chat contextual (`/api/ai/chat` + `AiAssistantSheet` acessível no cabeçalho), categorização automática em lote (`/api/ai/categorize`), insights mensais em cache (`/api/ai/insights` em `public.ai_insights`) e interpretação natural no lançamento rápido (`/api/ai/parse-entry`), com sanitização de PII (`scrubPII`).
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
