@@ -97,16 +97,25 @@ export async function syncPluggyForUser(
 
     const remoteAccounts = await fetchPluggyAccounts(apiKey, item.pluggy_item_id);
 
+    if (detectedInstitution === "other") {
+      for (const acc of remoteAccounts) {
+        const inferred = mapPluggyInstitution(acc.name || "");
+        if (inferred !== "other") {
+          detectedInstitution = inferred;
+          break;
+        }
+      }
+    }
+
     for (const remoteAcc of remoteAccounts) {
       const accType = mapPluggyAccountType(remoteAcc.type, remoteAcc.subtype);
+      const fromAccName = mapPluggyInstitution(remoteAcc.name || "");
       const accountInstitution =
-        connectorInstitution !== "other"
-          ? connectorInstitution
-          : mapPluggyInstitution(remoteAcc.name || "");
-
-      if (detectedInstitution === "other" && accountInstitution !== "other") {
-        detectedInstitution = accountInstitution;
-      }
+        fromAccName !== "other"
+          ? fromAccName
+          : detectedInstitution !== "other"
+            ? detectedInstitution
+            : "other";
 
       const normalizedBalance =
         accType === "credit_card" ? -Math.abs(remoteAcc.balance) : remoteAcc.balance;
@@ -258,6 +267,8 @@ export async function syncPluggyForUser(
     try {
       const remoteInvestments = await fetchPluggyInvestments(apiKey, item.pluggy_item_id);
       let fixedTotal = 0;
+      let fixedWeightedCdi = 0;
+      let fixedCdiBase = 0;
       let equityTotal = 0;
 
       for (const inv of remoteInvestments) {
@@ -273,8 +284,15 @@ export async function syncPluggyForUser(
           equityTotal += bal;
         } else {
           fixedTotal += bal;
+          if (inv.rateType === "CDI" && typeof inv.rate === "number" && inv.rate > 0) {
+            fixedWeightedCdi += bal * inv.rate;
+            fixedCdiBase += bal;
+          }
         }
       }
+
+      const detectedCdiPercent =
+        fixedCdiBase > 0 ? Math.round((fixedWeightedCdi / fixedCdiBase) * 10) / 10 : 100;
 
       const instLabel = formatInstitutionLabel(detectedInstitution, rawConnectorName);
       const investmentBuckets = [
@@ -282,7 +300,7 @@ export async function syncPluggyForUser(
           pluggyAccId: `inv-fixed:${item.pluggy_item_id}`,
           name: `Reserva ${instLabel} (CDBs)`,
           total: Math.round(fixedTotal * 100) / 100,
-          cdiPercent: 100,
+          cdiPercent: detectedCdiPercent,
         },
         {
           pluggyAccId: `inv-equity:${item.pluggy_item_id}`,

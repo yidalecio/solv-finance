@@ -35,6 +35,8 @@ export interface PluggyInvestmentResponse {
   subtype?: string | null;
   balance: number;
   amount?: number | null;
+  rate?: number | null;
+  rateType?: string | null;
   status?: string | null;
   institution?: {
     name?: string | null;
@@ -261,7 +263,10 @@ export function mapPluggyTransaction(
   suggestedCategoryName: string | null;
 } {
   const categoryLower = (tx.category || "").toLowerCase();
-  const isSamePersonTransfer = categoryLower.includes("same person transfer");
+  const isInternalMove =
+    categoryLower.includes("same person transfer") ||
+    categoryLower.includes("credit card payment") ||
+    categoryLower.includes("investments");
 
   // Pluggy sends DEBIT for outflows and CREDIT for inflows (except credit card refunds/payments)
   const isOutflow =
@@ -269,21 +274,30 @@ export function mapPluggyTransaction(
       ? tx.type === "DEBIT" || tx.amount > 0
       : tx.type === "DEBIT" || tx.amount < 0;
 
-  const type: TransactionType = isSamePersonTransfer
+  const type: TransactionType = isInternalMove
     ? "transfer"
     : isOutflow
       ? "expense"
       : "income";
 
+  const rawDescription = (tx.description || tx.descriptionRaw || "Lançamento Open Finance").trim();
+  const amount = Math.round(Math.abs(tx.amount) * 100) / 100;
+  const description =
+    rawDescription === "Fintech_Payment_optimization_piggybank"
+      ? amount < 20
+        ? "Rendimento Cofrinho 99Pay"
+        : "Cofrinho 99Pay"
+      : rawDescription;
+
   return {
     accountId: localAccountId,
     type,
-    amount: Math.round(Math.abs(tx.amount) * 100) / 100,
-    description: (tx.description || tx.descriptionRaw || "Lançamento Open Finance").trim(),
+    amount,
+    description,
     occurredAt: tx.date,
     paymentMethod: (tx.paymentData?.paymentMethod || "open_finance").toLowerCase(),
     source: "pluggy",
     externalId: tx.id,
-    suggestedCategoryName: mapPluggyCategoryName(tx.category),
+    suggestedCategoryName: isInternalMove ? null : mapPluggyCategoryName(tx.category),
   };
 }
