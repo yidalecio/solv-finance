@@ -1,6 +1,6 @@
 # Solv (`solv-finance`) — Personal Finance & Shared Couple Goals
 
-> **Versão atual:** `v0.1.0` (Fase 1 — Núcleo PWA + Metas Compartilhadas + Motor Financeiro + Importador OFX/CSV)
+> **Versão atual:** `v0.4.0` (Open Finance Brasil + Carteira de Investimentos + Assistente IA Gemini + Detecção de Assinaturas)
 
 Um **Progressive Web App (PWA)** gratuito, *mobile-first* e focado em privacidade para controle financeiro pessoal e acompanhamento de **metas conjuntas para casais** em tempo real — instalável na tela inicial do **iPhone (Safari)** e do **Android (Chrome)** sem custo de lojas.
 
@@ -11,8 +11,11 @@ Um **Progressive Web App (PWA)** gratuito, *mobile-first* e focado em privacidad
 * **Meu Bolso (Início):** Métrica principal *"Livre para gastar no mês"* + **Teto Diário** calculado até o próximo pagamento.
 * **Reserva Blindada 🔒:** Cofrinhos marcados como intocáveis aparecem no patrimônio, mas **nunca** inflam o saldo livre para gastar.
 * **Nós Dois (Metas Conjuntas com Cofrinho Espelhado):** Cada parceiro mantém sua parte rendendo no próprio CPF/banco (aproveitando tetos de CDI turbinado e evitando confusão de IR), enquanto o app soma tudo em tempo real, calcula previsão de conclusão e exibe timeline com reações.
-* **Raio-X (Gráficos Recharts):** Fluxo mensal, distribuição por categoria, limites do mês, mapa de parcelas futuras (6 meses) e evolução de cofrinhos.
-* **Lançamento Rápido em PT-BR:** Campo mágico no botão `+` que entende frases como `"2 coxinhas 6 reais no inter"` ou `"depositei 200 no casamento no 99pay"`.
+* **Raio-X (Gráficos Recharts):** Fluxo mensal, distribuição por categoria (incluindo *Sem categoria*), limites editáveis, ranking *Onde mais gastei*, mapa de parcelas futuras (6 meses), evolução patrimonial e calendário financeiro.
+* **Open Finance Brasil (Pluggy v2):** Sincronização automática de contas, cartões (com fechamento/vencimento) e **Carteira de Investimentos** (CDBs, FIIs, Ações, ETFs, Fundos) + Cron diário.
+* **Assistente IA & Regras Aprendidas (Gemini):** Chat financeiro contextual (`AiAssistantSheet`), categorização automática em lote, insights mensais em cache e aprendizado de regras ao editar lançamentos.
+* **Detecção de Assinaturas & Explorador `/lancamentos`:** Identifica cobranças recorrentes para virar Conta Fixa em 1 clique e oferece histórico completo agrupado por dia.
+* **Lançamento Rápido em PT-BR:** Campo mágico no botão `+` que entende frases como `"2 coxinhas 6 reais no inter"` ou `"depositei 200 no casamento no 99pay"` (com fallback por IA).
 * **Importador OFX/CSV com Anti-Duplicidade:** Importa extratos offline no navegador evitando duplicação com lançamentos manuais/Telegram.
 * **Modo Demo + Modo Nuvem (Supabase):** Roda localmente sem configuração nenhuma para testar, ou conectado ao Supabase com **RLS (privacidade estrita entre parceiros)** e **Realtime**.
 
