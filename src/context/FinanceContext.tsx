@@ -16,6 +16,7 @@ import {
   reconcileIncomingTransactions,
 } from "@/lib/finance-engine";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { normalizeMerchantKey } from "@/lib/pluggy";
 import type {
   Account,
   AccountType,
@@ -111,6 +112,11 @@ interface FinanceContextValue extends FinanceState {
   toggleBillPaidCurrentMonth: (id: string) => Promise<void>;
   addTransaction: (input: AddTransactionInput) => Promise<void>;
   updateTransaction: (id: string, patch: Partial<AddTransactionInput>) => Promise<void>;
+  applyCategoryRule: (
+    tx: Transaction,
+    categoryId?: string,
+    forceType?: Transaction["type"]
+  ) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   toggleTransactionScope: (id: string) => Promise<void>;
   updateCategoryLimit: (categoryId: string, monthlyLimit: number) => Promise<void>;
@@ -819,6 +825,71 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
   );
 
+  const applyCategoryRule = useCallback(
+    async (tx: Transaction, categoryId?: string, forceType?: Transaction["type"]) => {
+      const matchText = normalizeMerchantKey(tx.description);
+      if (!matchText) return;
+
+      const matchingIds = state.transactions
+        .filter(
+          (t) =>
+            t.id !== tx.id &&
+            !t.userEdited &&
+            normalizeMerchantKey(t.description) === matchText
+        )
+        .map((t) => t.id);
+
+      const nextTxs = state.transactions.map((t) => {
+        if (!matchingIds.includes(t.id)) return t;
+        return {
+          ...t,
+          categoryId,
+          type: forceType ?? t.type,
+        };
+      });
+
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          transactions: nextTxs,
+        });
+        return;
+      }
+
+      const supabase = createClient();
+      try {
+        await supabase.from("category_rules").upsert(
+          {
+            user_id: state.profile.id,
+            match_text: matchText,
+            category_id: categoryId ?? null,
+            force_type:
+              forceType && (forceType === "expense" || forceType === "income" || forceType === "transfer")
+                ? forceType
+                : null,
+          },
+          { onConflict: "user_id,match_text" }
+        );
+      } catch {
+        // Tabela category_rules opcional antes da migration 005
+      }
+
+      for (let i = 0; i < matchingIds.length; i += 100) {
+        const chunk = matchingIds.slice(i, i + 100);
+        await supabase
+          .from("transactions")
+          .update({
+            category_id: categoryId ?? null,
+            ...(forceType ? { type: forceType } : {}),
+          })
+          .in("id", chunk);
+      }
+
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
   const deleteTransaction = useCallback(
     async (id: string) => {
       const target = state.transactions.find((t) => t.id === id);
@@ -1241,6 +1312,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toggleBillPaidCurrentMonth,
         addTransaction,
         updateTransaction,
+        applyCategoryRule,
         deleteTransaction,
         toggleTransactionScope,
         updateCategoryLimit,
