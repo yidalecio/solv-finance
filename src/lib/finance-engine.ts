@@ -70,8 +70,17 @@ export function calculateFreeToSpend(
 
   const monthPrefix = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
   const currentDay = today.getDate();
+  const creditCardIds = new Set(
+    accounts.filter((a) => a.type === "credit_card").map((a) => a.id)
+  );
   const pendingBills = recurringBills
-    .filter((b) => b.active && b.dueDay >= currentDay && b.lastPaidMonth !== monthPrefix)
+    .filter(
+      (b) =>
+        b.active &&
+        b.dueDay >= currentDay &&
+        b.lastPaidMonth !== monthPrefix &&
+        !(b.accountId && creditCardIds.has(b.accountId))
+    )
     .reduce((sum, b) => sum + b.amount, 0);
 
   const monthTxs = transactions.filter((t) => t.occurredAt.startsWith(monthPrefix));
@@ -208,6 +217,111 @@ export function buildInstallmentProjection(
   }
 
   return buckets;
+}
+
+export interface SubscriptionCandidate {
+  key: string;
+  title: string;
+  amount: number;
+  dueDay: number;
+  occurrences: number;
+  accountId?: string;
+}
+
+/** Normalize a merchant/transaction description into a stable grouping key. */
+export function normalizeMerchantKey(description: string): string {
+  const stripped = description
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(
+      /^(compra no d[eé]bito|pix (?:enviado|recebido)|pagamento efetuado|compra no cr[eé]dito)\s*-\s*/i,
+      ""
+    )
+    .replace(/\d{4,}/g, " ")
+    .replace(/(?:\s+[a-z]{2,3})+$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!stripped) return "";
+  return stripped.split(" ").slice(0, 3).join(" ");
+}
+
+function cleanMerchantTitle(description: string): string {
+  return description
+    .replace(
+      /^(compra no d[eé]bito|pix (?:enviado|recebido)|pagamento efetuado|compra no cr[eé]dito)\s*-\s*/i,
+      ""
+    )
+    .trim();
+}
+
+/** Detect recurring subscription candidates across >= 2 distinct months within ±10% of median amount. */
+export function detectSubscriptionCandidates(
+  transactions: Transaction[],
+  recurringBills: RecurringBill[]
+): SubscriptionCandidate[] {
+  const existingKeys = new Set(
+    recurringBills
+      .map((b) => normalizeMerchantKey(b.title))
+      .filter((k) => k.length > 0)
+  );
+
+  const groups = new Map<string, Transaction[]>();
+  for (const tx of transactions) {
+    if (tx.type !== "expense" || tx.amount <= 0) continue;
+    const key = normalizeMerchantKey(tx.description);
+    if (!key || existingKeys.has(key)) continue;
+    const list = groups.get(key) ?? [];
+    list.push(tx);
+    groups.set(key, list);
+  }
+
+  const candidates: SubscriptionCandidate[] = [];
+
+  for (const [key, list] of groups.entries()) {
+    const distinctMonths = new Set(list.map((t) => t.occurredAt.slice(0, 7)));
+    if (distinctMonths.size < 2) continue;
+
+    const sortedAmounts = list.map((t) => t.amount).sort((a, b) => a - b);
+    const mid = Math.floor(sortedAmounts.length / 2);
+    const median =
+      sortedAmounts.length % 2 === 1
+        ? sortedAmounts[mid]
+        : (sortedAmounts[mid - 1] + sortedAmounts[mid]) / 2;
+    if (median <= 0) continue;
+
+    const consistent = sortedAmounts.every((a) => Math.abs(a - median) <= median * 0.1);
+    if (!consistent) continue;
+
+    const sortedByDate = [...list].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    const title = cleanMerchantTitle(sortedByDate[0].description) || sortedByDate[0].description;
+
+    const dayFreq = new Map<number, number>();
+    const accFreq = new Map<string, number>();
+    for (const tx of list) {
+      const day = Math.min(31, Math.max(1, Number(tx.occurredAt.slice(8, 10)) || 1));
+      dayFreq.set(day, (dayFreq.get(day) ?? 0) + 1);
+      if (tx.accountId) {
+        accFreq.set(tx.accountId, (accFreq.get(tx.accountId) ?? 0) + 1);
+      }
+    }
+
+    const dueDay =
+      Array.from(dayFreq.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 1;
+    const accountId = Array.from(accFreq.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+    candidates.push({
+      key,
+      title,
+      amount: Math.round(median * 100) / 100,
+      dueDay,
+      occurrences: distinctMonths.size,
+      accountId,
+    });
+  }
+
+  return candidates.sort((a, b) => b.amount - a.amount);
 }
 
 export function calculateCoupleSettlement(

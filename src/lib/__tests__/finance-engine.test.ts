@@ -29,10 +29,11 @@ test("calculateFreeToSpend exclui rigorosamente contas com isProtected=true", ()
     today
   );
 
-  // Conta corrente livre = 1450; contas fixas pendentes (dia 15 e 20 >= 8) = 150 -> 1300
+  // Conta corrente livre = 1450; bill-1 (dia 15, conta corrente) = 100 -> 1350
+  // (bill-2 está no cartão de crédito, já contabilizada na fatura)
   // A Reserva Blindada (6000) NÃO pode entrar no freeToSpend!
   assert.equal(summary.protectedTotal, 6000);
-  assert.equal(summary.freeToSpend, 1300);
+  assert.equal(summary.freeToSpend, 1350);
   assert.ok(summary.dailyCap > 0);
   assert.equal(summary.openCardTotal, 620);
 });
@@ -166,6 +167,7 @@ import {
   buildEquitySeries,
   buildMonthlyCalendarEvents,
   buildMonthlyFlowSeries,
+  detectSubscriptionCandidates,
   exportTransactionsToCsv,
 } from "../finance-engine";
 
@@ -175,8 +177,8 @@ test("calculateFreeToSpend ignora conta fixa já marcada como paga no mês", () 
     i === 0 ? { ...b, lastPaidMonth: "2026-12" } : b
   );
   const summary = calculateFreeToSpend(DEMO_ACCOUNTS, DEMO_TRANSACTIONS, bills, 5, today);
-  // Conta livre 1450 - apenas bill-2 (50) = 1400
-  assert.equal(summary.freeToSpend, 1400);
+  // Conta livre 1450 - bill-1 já paga e bill-2 no cartão = 1450
+  assert.equal(summary.freeToSpend, 1450);
 });
 
 test("buildMonthlyFlowSeries agrega transações reais nos respectivos meses", () => {
@@ -220,4 +222,41 @@ test("exportTransactionsToCsv gera CSV com BOM e proteção contra formula injec
   );
   assert.ok(csv.startsWith("\uFEFF"));
   assert.ok(csv.includes(`"'=CMD()"`));
+});
+
+test("detectSubscriptionCandidates detecta cobrança mensal consistente e ignora pontual/já cadastrada", () => {
+  const txs = [
+    { ...DEMO_TRANSACTIONS[1], id: "sub-1", description: "CURSO ONLINE", amount: 79.3, occurredAt: "2026-10-29T10:00:00Z" },
+    { ...DEMO_TRANSACTIONS[1], id: "sub-2", description: "CURSO ONLINE", amount: 79.3, occurredAt: "2026-11-29T10:00:00Z" },
+    { ...DEMO_TRANSACTIONS[1], id: "sub-3", description: "CURSO ONLINE", amount: 79.3, occurredAt: "2026-12-29T10:00:00Z" },
+    { ...DEMO_TRANSACTIONS[1], id: "one-off", description: "PADARIA CENTRAL", amount: 15, occurredAt: "2026-12-10T10:00:00Z" },
+    { ...DEMO_TRANSACTIONS[1], id: "dup-1", description: "STREAMING CO", amount: 39.9, occurredAt: "2026-11-10T10:00:00Z" },
+    { ...DEMO_TRANSACTIONS[1], id: "dup-2", description: "STREAMING CO", amount: 39.9, occurredAt: "2026-12-10T10:00:00Z" },
+  ];
+
+  const existingBills = [
+    { ...DEMO_RECURRING_BILLS[0], title: "STREAMING CO", amount: 39.9 },
+  ];
+
+  const cands = detectSubscriptionCandidates(txs, existingBills);
+  assert.equal(cands.length, 1);
+  assert.equal(cands[0].title, "CURSO ONLINE");
+  assert.equal(cands[0].amount, 79.3);
+  assert.equal(cands[0].occurrences, 3);
+});
+
+test("calculateFreeToSpend exclui conta fixa vinculada a cartão de crédito", () => {
+  const today = new Date("2026-12-08T12:00:00Z");
+  const cardAcc = DEMO_ACCOUNTS.find((a) => a.type === "credit_card");
+  const checkingAcc = DEMO_ACCOUNTS.find((a) => a.type === "checking");
+  assert.ok(cardAcc && checkingAcc);
+
+  const bills = [
+    { ...DEMO_RECURRING_BILLS[0], id: "b-card", accountId: cardAcc.id, amount: 100, dueDay: 20, lastPaidMonth: undefined },
+    { ...DEMO_RECURRING_BILLS[1], id: "b-chk", accountId: checkingAcc.id, amount: 50, dueDay: 20, lastPaidMonth: undefined },
+  ];
+
+  const summary = calculateFreeToSpend(DEMO_ACCOUNTS, DEMO_TRANSACTIONS, bills, 5, today);
+  // Conta livre 1450 - apenas b-chk (50) = 1400 (b-card excluída pois já compõe a fatura)
+  assert.equal(summary.freeToSpend, 1400);
 });
