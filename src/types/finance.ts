@@ -71,6 +71,26 @@ export interface Transaction {
   externalId?: string;
   reconciledWithId?: string;
   splitRatioOwner: number;
+  userEdited?: boolean;
+  providerCategory?: string;
+}
+
+export interface InvestmentAsset {
+  id: string;
+  userId: string;
+  pluggyItemId: string;
+  pluggyInvestmentId: string;
+  name: string;
+  code?: string;
+  type: string;
+  subtype?: string;
+  balance: number;
+  amountInvested?: number;
+  rate?: number;
+  rateType?: string;
+  institution: Institution;
+  status?: string;
+  updatedAt: string;
 }
 
 export interface SharedGoal {
