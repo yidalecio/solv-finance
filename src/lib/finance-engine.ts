@@ -175,15 +175,31 @@ export function buildInstallmentProjection(
     buckets.push({ monthKey, label, total: 0 });
   }
 
-  for (const tx of transactions) {
-    if (tx.type !== "expense" || !tx.installmentTotal || tx.installmentTotal <= 1) continue;
-    const currentInst = tx.installmentNumber ?? 1;
-    const txDate = new Date(tx.occurredAt);
-    const remaining = tx.installmentTotal - currentInst;
+  const todayIso = today.toISOString().slice(0, 10);
 
-    for (let step = 0; step <= remaining; step++) {
-      const targetDate = new Date(txDate.getFullYear(), txDate.getMonth() + step, 1);
-      const key = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}`;
+  for (const tx of transactions) {
+    if (tx.type !== "expense") continue;
+    const txDate = new Date(tx.occurredAt);
+    const txIso = tx.occurredAt.slice(0, 10);
+
+    if (tx.installmentTotal && tx.installmentTotal > 1) {
+      const currentInst = tx.installmentNumber ?? 1;
+      const remaining = tx.installmentTotal - currentInst;
+
+      for (let step = 0; step <= remaining; step++) {
+        const targetDate = new Date(txDate.getFullYear(), txDate.getMonth() + step, 1);
+        const key = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}`;
+        const bucket = buckets.find((b) => b.monthKey === key);
+        if (bucket) {
+          bucket.total = Math.round((bucket.total + tx.amount) * 100) / 100;
+        }
+      }
+      continue;
+    }
+
+    // Open Finance envia parcelas futuras do cartão como lançamentos com data futura sem installmentTotal
+    if (tx.source === "pluggy" && txIso > todayIso) {
+      const key = `${txDate.getFullYear()}-${String(txDate.getMonth() + 1).padStart(2, "0")}`;
       const bucket = buckets.find((b) => b.monthKey === key);
       if (bucket) {
         bucket.total = Math.round((bucket.total + tx.amount) * 100) / 100;

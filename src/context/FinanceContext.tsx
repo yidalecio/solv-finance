@@ -127,6 +127,7 @@ interface FinanceContextValue extends FinanceState {
   toggleAccountProtected: (accountId: string) => Promise<void>;
   linkAccountToGoal: (accountId: string, goalId?: string) => Promise<void>;
   importTransactionsBatch: (incoming: Transaction[]) => Promise<{ inserted: number; merged: number }>;
+  refreshData: () => Promise<void>;
   resetDemoState: () => void;
 }
 
@@ -200,11 +201,20 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
 
       const uid = userData.user.id;
+      const thirteenMonthsAgo = new Date();
+      thirteenMonthsAgo.setMonth(thirteenMonthsAgo.getMonth() - 13);
+      const thirteenMonthsAgoIso = thirteenMonthsAgo.toISOString();
+
       const [profRes, accRes, catRes, txRes, billsRes] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).single(),
         supabase.from("accounts").select("*").order("created_at"),
         supabase.from("categories").select("*"),
-        supabase.from("transactions").select("*").order("occurred_at", { ascending: false }).limit(500),
+        supabase
+          .from("transactions")
+          .select("*")
+          .gte("occurred_at", thirteenMonthsAgoIso)
+          .order("occurred_at", { ascending: false })
+          .limit(3000),
         supabase.from("recurring_bills").select("*").order("due_day"),
       ]);
 
@@ -327,6 +337,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           externalId: t.external_id ?? undefined,
           reconciledWithId: t.reconciled_with_id ?? undefined,
           splitRatioOwner: Number(t.split_ratio_owner ?? 0.5),
+          userEdited: Boolean(t.user_edited),
+          providerCategory: t.provider_category ?? undefined,
         })),
         goals,
         contributions,
@@ -757,6 +769,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         coupleId: (patch.scope ?? prev.scope) === "shared" ? state.couple?.id : undefined,
         splitRatioOwner: patch.splitRatioOwner ?? prev.splitRatioOwner,
         occurredAt: patch.occurredAt ?? prev.occurredAt,
+        userEdited: true,
       };
 
       const oldDelta = balanceDeltaForTx(prev.type, prev.amount);
@@ -791,6 +804,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           couple_id: nextTx.coupleId ?? null,
           split_ratio_owner: nextTx.splitRatioOwner,
           occurred_at: nextTx.occurredAt,
+          user_edited: true,
         })
         .eq("id", id);
 
@@ -1243,6 +1257,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         toggleAccountProtected,
         linkAccountToGoal,
         importTransactionsBatch,
+        refreshData: loadFromStorageOrSupabase,
         resetDemoState,
       }}
     >

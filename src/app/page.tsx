@@ -80,8 +80,10 @@ export default function HomePage() {
 
   const filteredTransactions = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const todayIso = new Date().toISOString().slice(0, 10);
     return transactions
       .filter((t) => {
+        if (t.occurredAt.slice(0, 10) > todayIso) return false;
         if (scopeFilter !== "all" && t.scope !== scopeFilter) return false;
         if (accountFilter !== "all" && t.accountId !== accountFilter) return false;
         if (q) {

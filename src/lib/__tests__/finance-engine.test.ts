@@ -65,6 +65,37 @@ test("buildInstallmentProjection projeta parcelas futuras no cartão", () => {
   assert.equal(buckets[3].total, 0);
 });
 
+test("buildInstallmentProjection inclui lançamentos futuros do Open Finance sem installmentTotal", () => {
+  const futurePluggyTxs = [
+    {
+      ...DEMO_TRANSACTIONS[0],
+      id: "pluggy-fut-1",
+      type: "expense" as const,
+      amount: 162.25,
+      occurredAt: "2027-01-28T12:00:00Z",
+      installmentNumber: undefined,
+      installmentTotal: undefined,
+      source: "pluggy" as const,
+    },
+    {
+      ...DEMO_TRANSACTIONS[0],
+      id: "pluggy-fut-2",
+      type: "expense" as const,
+      amount: 79.3,
+      occurredAt: "2027-02-28T12:00:00Z",
+      installmentNumber: undefined,
+      installmentTotal: undefined,
+      source: "pluggy" as const,
+    },
+  ];
+
+  const buckets = buildInstallmentProjection(futurePluggyTxs, 4, new Date("2026-12-18T12:00:00Z"));
+  assert.equal(buckets[0].total, 0);
+  assert.equal(buckets[1].total, 162.25);
+  assert.equal(buckets[2].total, 79.3);
+  assert.equal(buckets[3].total, 0);
+});
+
 test("reconcileIncomingTransactions evita duplicidade com lançamento Telegram em janela de 48h", () => {
   const now = new Date().toISOString();
   const incoming = [
