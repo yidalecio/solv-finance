@@ -29,6 +29,7 @@ import {
   parseOfxOrCsv,
 } from "@/lib/finance-engine";
 import { InstitutionBadge } from "@/components/InstitutionBadge";
+import { InvestmentsPortfolioCard } from "@/components/InvestmentsPortfolioCard";
 import { OpenFinanceCard } from "@/components/OpenFinanceCard";
 import type { Account, AccountType, Institution } from "@/types/finance";
 
@@ -285,6 +286,9 @@ export default function BancosPage() {
 
       {/* Open Finance Brasil (Pluggy) */}
       <OpenFinanceCard />
+
+      {/* Carteira de Investimentos */}
+      <InvestmentsPortfolioCard />
 
       {/* Contas e Cofrinhos */}
       {accounts.length === 0 ? (

@@ -2,6 +2,13 @@
 
 Todas as mudanças notáveis do **Solv (`solv-finance`)** serão documentadas neste arquivo.
 
+## [0.2.0] - 2026-12-18
+
+### Added
+- **Open Finance Brasil (Pluggy v2):** Fluxo oficial via Pluggy Connect + MeuPluggy com paginação por cursor (`GET /v2/transactions` e `GET /v2/investments`), vínculo manual por `Item ID` e Cron diário (`/api/cron/sync-pluggy`).
+- **Carteira de Investimentos (`InvestmentsPortfolioCard`):** Tabela `public.investments` (migration `004_open_finance_data_quality.sql`) com alocação por classe (Renda Fixa, FIIs, Ações, ETFs, Fundos), rendimento acumulado e taxa `% CDI` automática.
+- **Qualidade de Dados & Diagnóstico:** Deduplicação de `external_id` no banco, atualização automática de lançamentos não editados (`user_edited = false`), detecção de transferência de fatura/cofrinho, dias de fechamento/vencimento do cartão, categorias `Rendimentos`, `Assinaturas` e `Educação`, e endpoint `/api/pluggy/diagnostics`.
+
 ## [0.1.1] - 2026-12-08
 
 ### Added
