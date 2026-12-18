@@ -4,6 +4,8 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isPluggyConfigured } from "@/lib/pluggy";
 import { syncPluggyForUser } from "@/lib/pluggy-sync";
 
+export const maxDuration = 60;
+
 const createItemSchema = z.object({
   pluggyItemId: z.string().trim().min(4).max(120),
   connectorName: z.string().trim().min(1).max(80).optional(),

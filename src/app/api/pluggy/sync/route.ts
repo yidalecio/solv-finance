@@ -3,6 +3,8 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isPluggyConfigured } from "@/lib/pluggy";
 import { syncPluggyForUser } from "@/lib/pluggy-sync";
 
+export const maxDuration = 60;
+
 export async function POST(request: Request) {
   if (!isPluggyConfigured()) {
     return NextResponse.json(

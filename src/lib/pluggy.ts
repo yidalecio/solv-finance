@@ -130,7 +130,7 @@ interface PluggyPaginatedResponse<T> {
   next?: string | null;
 }
 
-/** Fetch transactions using Pluggy v2 cursor pagination (up to 5 pages per sync). */
+/** Fetch transactions using Pluggy v2 cursor pagination (up to 30 pages per sync). */
 export async function fetchPluggyTransactions(
   apiKey: string,
   accountId: string,
@@ -142,7 +142,7 @@ export async function fetchPluggyTransactions(
   let nextPath: string | null = `/v2/transactions?${params.toString()}`;
   let pages = 0;
 
-  while (nextPath && pages < 5) {
+  while (nextPath && pages < 30) {
     const data: PluggyPaginatedResponse<PluggyTransactionResponse> = await pluggyFetch(
       nextPath,
       { headers: { "X-API-KEY": apiKey } }
@@ -157,7 +157,7 @@ export async function fetchPluggyTransactions(
   return all.filter((tx) => tx.date.slice(0, 10) >= fromIso);
 }
 
-/** Fetch investments for an item using Pluggy v2 cursor pagination. */
+/** Fetch investments for an item using Pluggy v2 cursor pagination (up to 30 pages). */
 export async function fetchPluggyInvestments(
   apiKey: string,
   itemId: string
@@ -168,7 +168,7 @@ export async function fetchPluggyInvestments(
   let nextPath: string | null = `/v2/investments?${params.toString()}`;
   let pages = 0;
 
-  while (nextPath && pages < 5) {
+  while (nextPath && pages < 30) {
     const data: PluggyPaginatedResponse<PluggyInvestmentResponse> = await pluggyFetch(
       nextPath,
       { headers: { "X-API-KEY": apiKey } }
@@ -217,12 +217,34 @@ export function mapPluggyAccountType(type: string, subtype?: string): AccountTyp
   return "checking";
 }
 
+/** Normalize a merchant/transaction description into a stable grouping key. */
+export function normalizeMerchantKey(description: string): string {
+  const stripped = description
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/^(compra no d[eé]bito|pix (?:enviado|recebido)|pagamento efetuado|compra no cr[eé]dito)\s*-\s*/i, "")
+    .replace(/\d{4,}/g, " ")
+    .replace(/(?:\s+[a-z]{2,3})+$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!stripped) return "";
+  return stripped.split(" ").slice(0, 3).join(" ");
+}
+
 /** Map Pluggy category strings to Solv's default PT-BR category names. */
 export function mapPluggyCategoryName(pluggyCategory?: string | null): string | null {
   if (!pluggyCategory) return null;
   const c = pluggyCategory.toLowerCase();
 
   if (c.includes("same person transfer")) return null;
+  if (c.includes("proceeds") || c.includes("interests") || c.includes("dividend")) {
+    return "Rendimentos";
+  }
+  if (c.includes("education")) {
+    return "Educação";
+  }
   if (c.includes("eating out") || c.includes("groceries") || c.includes("food") || c.includes("restaurant")) {
     return "Alimentação";
   }
@@ -241,7 +263,7 @@ export function mapPluggyCategoryName(pluggyCategory?: string | null): string | 
   if (c.includes("shopping") || c.includes("services")) {
     return "Compras";
   }
-  if (c.includes("salary") || c.includes("income") || c.includes("proceeds") || c.includes("dividend")) {
+  if (c.includes("salary") || c.includes("income")) {
     return "Salário & Renda";
   }
   return null;
@@ -261,12 +283,11 @@ export function mapPluggyTransaction(
   source: "pluggy";
   externalId: string;
   suggestedCategoryName: string | null;
+  providerCategory: string | null;
 } {
   const categoryLower = (tx.category || "").toLowerCase();
-  const isInternalMove =
-    categoryLower.includes("same person transfer") ||
-    categoryLower.includes("credit card payment") ||
-    categoryLower.includes("investments");
+  const rawDescription = (tx.description || tx.descriptionRaw || "Lançamento Open Finance").trim();
+  const amount = Math.round(Math.abs(tx.amount) * 100) / 100;
 
   // Pluggy sends DEBIT for outflows and CREDIT for inflows (except credit card refunds/payments)
   const isOutflow =
@@ -274,20 +295,47 @@ export function mapPluggyTransaction(
       ? tx.type === "DEBIT" || tx.amount > 0
       : tx.type === "DEBIT" || tx.amount < 0;
 
-  const type: TransactionType = isInternalMove
-    ? "transfer"
-    : isOutflow
-      ? "expense"
-      : "income";
+  let type: TransactionType = isOutflow ? "expense" : "income";
+  let description = rawDescription;
+  let suggestedCategoryName: string | null = mapPluggyCategoryName(tx.category);
 
-  const rawDescription = (tx.description || tx.descriptionRaw || "Lançamento Open Finance").trim();
-  const amount = Math.round(Math.abs(tx.amount) * 100) / 100;
-  const description =
-    rawDescription === "Fintech_Payment_optimization_piggybank"
-      ? amount < 20
-        ? "Rendimento Cofrinho 99Pay"
-        : "Cofrinho 99Pay"
-      : rawDescription;
+  const isCategoryInternalMove =
+    categoryLower.includes("same person transfer") ||
+    categoryLower.includes("credit card payment") ||
+    categoryLower.includes("investments");
+
+  if (isCategoryInternalMove) {
+    type = "transfer";
+    suggestedCategoryName = null;
+  }
+
+  if (/pagamento (de )?fatura|pagamento efetuado/i.test(rawDescription)) {
+    type = "transfer";
+    suggestedCategoryName = null;
+  } else if (
+    localAccountType === "credit_card" &&
+    !isOutflow &&
+    /pagamento recebido|pagamento de fatura/i.test(rawDescription)
+  ) {
+    type = "transfer";
+    suggestedCategoryName = null;
+  } else if (rawDescription === "Fintech_Payment_optimization_piggybank") {
+    if (amount < 20) {
+      type = "income";
+      description = "Rendimento Cofrinho 99Pay";
+      suggestedCategoryName = "Rendimentos";
+    } else {
+      type = "transfer";
+      description = "Cofrinho 99Pay";
+      suggestedCategoryName = null;
+    }
+  } else if (rawDescription === "Lucro") {
+    type = "income";
+    suggestedCategoryName = "Rendimentos";
+  } else if (rawDescription === "Depósitos") {
+    type = "transfer";
+    suggestedCategoryName = null;
+  }
 
   return {
     accountId: localAccountId,
@@ -298,6 +346,7 @@ export function mapPluggyTransaction(
     paymentMethod: (tx.paymentData?.paymentMethod || "open_finance").toLowerCase(),
     source: "pluggy",
     externalId: tx.id,
-    suggestedCategoryName: isInternalMove ? null : mapPluggyCategoryName(tx.category),
+    suggestedCategoryName,
+    providerCategory: tx.category ?? null,
   };
 }

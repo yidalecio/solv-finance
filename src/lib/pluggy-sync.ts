@@ -19,6 +19,17 @@ export interface SyncPluggyResult {
   importedTransactions: number;
   reconciledCount: number;
   goalDepositsDetected: number;
+  syncWarning?: string;
+}
+
+interface ExistingPluggyTxRow {
+  id: string;
+  external_id: string;
+  type: string;
+  description: string;
+  category_id: string | null;
+  provider_category: string | null;
+  user_edited: boolean;
 }
 
 export async function syncPluggyForUser(
@@ -88,6 +99,7 @@ export async function syncPluggyForUser(
   let importedTransactions = 0;
   let reconciledCount = 0;
   let goalDepositsDetected = 0;
+  let syncWarning: string | undefined;
 
   for (const item of items) {
     const remoteItem = await fetchPluggyItem(apiKey, item.pluggy_item_id);
@@ -119,10 +131,16 @@ export async function syncPluggyForUser(
 
       const normalizedBalance =
         accType === "credit_card" ? -Math.abs(remoteAcc.balance) : remoteAcc.balance;
+      const closingDay = remoteAcc.creditData?.balanceCloseDate
+        ? new Date(remoteAcc.creditData.balanceCloseDate).getUTCDate()
+        : null;
+      const dueDay = remoteAcc.creditData?.balanceDueDate
+        ? new Date(remoteAcc.creditData.balanceDueDate).getUTCDate()
+        : null;
 
       const { data: existingAcc } = await supabase
         .from("accounts")
-        .select("id, linked_goal_id, name, institution")
+        .select("id, linked_goal_id, name, institution, closing_day, due_day")
         .eq("user_id", userId)
         .eq("pluggy_account_id", remoteAcc.id)
         .maybeSingle();
@@ -141,6 +159,8 @@ export async function syncPluggyForUser(
                 ? accountInstitution
                 : existingAcc?.institution,
             credit_limit: remoteAcc.creditData?.creditLimit ?? null,
+            closing_day: closingDay ?? existingAcc?.closing_day ?? null,
+            due_day: dueDay ?? existingAcc?.due_day ?? null,
             pluggy_item_id: item.pluggy_item_id,
           })
           .eq("id", localAccountId);
@@ -158,6 +178,8 @@ export async function syncPluggyForUser(
             pluggy_account_id: remoteAcc.id,
             pluggy_item_id: item.pluggy_item_id,
             credit_limit: remoteAcc.creditData?.creditLimit ?? null,
+            closing_day: closingDay,
+            due_day: dueDay,
           })
           .select("id")
           .single();
@@ -171,12 +193,14 @@ export async function syncPluggyForUser(
 
       const remoteTxs = await fetchPluggyTransactions(apiKey, remoteAcc.id, fromDate);
       const categoryByExternalId = new Map<string, string | null>();
+      const providerCatByExternalId = new Map<string, string | null>();
       const mappedIncoming: Transaction[] = remoteTxs.map((tx) => {
         const base = mapPluggyTransaction(tx, localAccountId, accType);
         const matchedCategoryId = base.suggestedCategoryName
           ? (categoryIdByName.get(base.suggestedCategoryName.toLowerCase()) ?? null)
           : null;
         categoryByExternalId.set(base.externalId, matchedCategoryId);
+        providerCatByExternalId.set(base.externalId, base.providerCategory);
 
         return {
           id: `pluggy-${tx.id}`,
@@ -192,12 +216,69 @@ export async function syncPluggyForUser(
           paymentMethod: base.paymentMethod,
           source: base.source,
           externalId: base.externalId,
+          providerCategory: base.providerCategory ?? undefined,
         };
       });
 
+      // Consulta no banco em lotes de 100 para deduplicar e limpar registros antigos não editados
+      const existingByExternalId = new Map<string, ExistingPluggyTxRow>();
+      const remoteExtIds = mappedIncoming
+        .map((m) => m.externalId)
+        .filter((id): id is string => Boolean(id));
+
+      for (let i = 0; i < remoteExtIds.length; i += 100) {
+        const chunk = remoteExtIds.slice(i, i + 100);
+        const { data: foundRows } = await supabase
+          .from("transactions")
+          .select("id, external_id, type, description, category_id, provider_category, user_edited")
+          .eq("user_id", userId)
+          .eq("source", "pluggy")
+          .in("external_id", chunk);
+
+        for (const row of (foundRows ?? []) as ExistingPluggyTxRow[]) {
+          if (row.external_id) {
+            existingByExternalId.set(row.external_id, row);
+          }
+        }
+      }
+
+      const freshIncoming: Transaction[] = [];
+      for (const inc of mappedIncoming) {
+        const extId = inc.externalId;
+        if (!extId) continue;
+        const dbRow = existingByExternalId.get(extId);
+        if (!dbRow) {
+          freshIncoming.push(inc);
+          continue;
+        }
+
+        if (!dbRow.user_edited) {
+          const nextCatId = categoryByExternalId.get(extId) ?? null;
+          const nextProvCat = providerCatByExternalId.get(extId) ?? null;
+          const changed =
+            dbRow.type !== inc.type ||
+            dbRow.description !== inc.description ||
+            (dbRow.category_id ?? null) !== nextCatId ||
+            (dbRow.provider_category ?? null) !== nextProvCat;
+
+          if (changed) {
+            await supabase
+              .from("transactions")
+              .update({
+                type: inc.type,
+                description: inc.description,
+                category_id: nextCatId,
+                provider_category: nextProvCat,
+              })
+              .eq("id", dbRow.id);
+            reconciledCount += 1;
+          }
+        }
+      }
+
       const { toInsert, mergedExternalIds } = reconcileIncomingTransactions(
         existingTransactions,
-        mappedIncoming
+        freshIncoming
       );
 
       if (toInsert.length > 0) {
@@ -205,6 +286,7 @@ export async function syncPluggyForUser(
           user_id: userId,
           account_id: tx.accountId,
           category_id: tx.externalId ? (categoryByExternalId.get(tx.externalId) ?? null) : null,
+          provider_category: tx.externalId ? (providerCatByExternalId.get(tx.externalId) ?? null) : null,
           scope: "personal",
           type: tx.type,
           amount: tx.amount,
@@ -291,6 +373,41 @@ export async function syncPluggyForUser(
         }
       }
 
+      // Persiste ativos individuais na tabela public.investments (quando a migration 004 já rodou)
+      if (remoteInvestments.length > 0) {
+        try {
+          const invRows = remoteInvestments.map((inv) => ({
+            user_id: userId,
+            pluggy_item_id: item.pluggy_item_id,
+            pluggy_investment_id: inv.id,
+            name: inv.name,
+            code: inv.code ?? null,
+            type: inv.type,
+            subtype: inv.subtype ?? null,
+            balance: Number(inv.balance ?? 0),
+            amount_invested: inv.amount != null ? Number(inv.amount) : null,
+            rate: inv.rate != null ? Number(inv.rate) : null,
+            rate_type: inv.rateType ?? null,
+            institution:
+              inv.institution?.name && mapPluggyInstitution(inv.institution.name) !== "other"
+                ? mapPluggyInstitution(inv.institution.name)
+                : detectedInstitution,
+            status: inv.status ?? null,
+            updated_at: new Date().toISOString(),
+          }));
+
+          const { error: invUpsertErr } = await supabase
+            .from("investments")
+            .upsert(invRows, { onConflict: "user_id,pluggy_investment_id" });
+
+          if (invUpsertErr) {
+            syncWarning = "Tabela investments ainda não criada (execute a migration 004).";
+          }
+        } catch {
+          syncWarning = "Tabela investments ainda não disponível.";
+        }
+      }
+
       const detectedCdiPercent =
         fixedCdiBase > 0 ? Math.round((fixedWeightedCdi / fixedCdiBase) * 10) / 10 : 100;
 
@@ -368,5 +485,6 @@ export async function syncPluggyForUser(
     importedTransactions,
     reconciledCount,
     goalDepositsDetected,
+    ...(syncWarning ? { syncWarning } : {}),
   };
 }
