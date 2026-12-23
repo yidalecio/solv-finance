@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Area,
   AreaChart,
@@ -431,21 +432,24 @@ export default function AnalyticsPage() {
                   const grandTotal = donutStats.reduce((s, d) => s + d.total, 0);
                   return donutStats.map((item) => {
                     const share = grandTotal > 0 ? Math.round((item.total / grandTotal) * 100) : 0;
+                    const catParam = item.id === "__uncategorized__" ? "uncategorized" : item.id;
                     return (
-                      <li
-                        key={item.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-canvas px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          <span className="truncate text-ink">{item.name}</span>
-                        </span>
-                        <span className="shrink-0 font-semibold tabular-nums text-muted">
-                          {share}% · {formatBRL(item.total, hideValues)}
-                        </span>
+                      <li key={item.id}>
+                        <Link
+                          href={`/lancamentos?category=${encodeURIComponent(catParam)}&monthOffset=${monthOffset}`}
+                          className="flex items-center justify-between gap-2 rounded-xl bg-canvas px-2.5 py-2 text-xs transition-colors hover:bg-elevated active:scale-[0.99]"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: item.color }}
+                            />
+                            <span className="truncate font-medium text-ink">{item.name}</span>
+                          </span>
+                          <span className="shrink-0 font-semibold tabular-nums text-muted">
+                            {share}% · {formatBRL(item.total, hideValues)} →
+                          </span>
+                        </Link>
                       </li>
                     );
                   });
@@ -461,7 +465,12 @@ export default function AnalyticsPage() {
             {categoryStats.map((cat) => (
               <div key={cat.id}>
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-ink">{cat.name}</span>
+                  <Link
+                    href={`/lancamentos?category=${encodeURIComponent(cat.id)}&monthOffset=${monthOffset}`}
+                    className="font-medium text-ink hover:text-emeraldAccent hover:underline"
+                  >
+                    {cat.name} →
+                  </Link>
                   {editingCatId === cat.id ? (
                     <div className="flex items-center gap-1">
                       <input

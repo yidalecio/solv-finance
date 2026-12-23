@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowDownLeft,
   ArrowLeft,
@@ -18,13 +19,18 @@ import { InstitutionBadge } from "@/components/InstitutionBadge";
 import { TransactionEditSheet } from "@/components/TransactionEditSheet";
 import type { Transaction, TransactionType } from "@/types/finance";
 
-export default function LancamentosPage() {
+function LancamentosContent() {
+  const searchParams = useSearchParams();
+  const initialCategory = searchParams.get("category") || "all";
+  const initialMonthOffset = Number(searchParams.get("monthOffset") || "0");
   const { accounts, categories, transactions, hideValues } = useFinance();
 
-  const [monthOffset, setMonthOffset] = useState(0);
+  const [monthOffset, setMonthOffset] = useState(
+    Number.isFinite(initialMonthOffset) ? initialMonthOffset : 0
+  );
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | TransactionType>("all");
-  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>(initialCategory);
   const [accountFilter, setAccountFilter] = useState<string>("all");
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
 
@@ -314,5 +320,13 @@ export default function LancamentosPage() {
 
       <TransactionEditSheet tx={selectedTx} onClose={() => setSelectedTx(null)} />
     </div>
+  );
+}
+
+export default function LancamentosPage() {
+  return (
+    <Suspense fallback={<div className="p-4 text-xs text-muted">Carregando lançamentos...</div>}>
+      <LancamentosContent />
+    </Suspense>
   );
 }
