@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Lock, Sparkles } from "lucide-react";
 import { BRAND } from "@/config/brand";
+import { useFinance } from "@/context/FinanceContext";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { refreshData } = useFinance();
   const configured = isSupabaseConfigured();
 
   const [mode, setMode] = useState<"login" | "signup">("login");
@@ -41,6 +43,7 @@ export default function LoginPage() {
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        await refreshData();
         router.push("/");
         router.refresh();
       }

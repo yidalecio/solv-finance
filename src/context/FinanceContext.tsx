@@ -392,6 +392,21 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [loadFromStorageOrSupabase]);
 
   useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    const supabase = createClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") {
+        void loadFromStorageOrSupabase();
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [loadFromStorageOrSupabase]);
+
+  useEffect(() => {
     if (isDemoMode || !isSupabaseConfigured() || !state.couple?.id) return;
     const supabase = createClient();
     const channel = supabase
