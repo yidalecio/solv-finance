@@ -64,7 +64,21 @@ export async function syncPluggyForUser(
   }
 
   const apiKey = await getPluggyApiKey();
-  const fromDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  // Na primeira carga histórica, busca até 365 dias no Pluggy; nas seguintes, 30 dias para manter o sync rápido
+  const fortyFiveDaysAgo = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+  const { data: olderPluggyTx } = await supabase
+    .from("transactions")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("source", "pluggy")
+    .lt("occurred_at", fortyFiveDaysAgo)
+    .limit(1);
+
+  const lookbackDays = olderPluggyTx && olderPluggyTx.length > 0 ? 30 : 365;
+  const fromDate = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
 
   const { data: profileRow } = await supabase
     .from("profiles")

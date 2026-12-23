@@ -395,34 +395,63 @@ export default function AnalyticsPage() {
               Sem gastos registrados neste mês.
             </div>
           ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={donutStats}
-                    dataKey="total"
-                    nameKey="name"
-                    innerRadius={52}
-                    outerRadius={82}
-                    paddingAngle={3}
-                  >
-                    {donutStats.map((entry) => (
-                      <Cell key={entry.id} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: number) => formatBRL(value, hideValues)}
-                    contentStyle={{
-                      backgroundColor: "#131820",
-                      borderColor: "#242D3B",
-                      borderRadius: "12px",
-                      color: "#F3F6FA",
-                      fontSize: "12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
+            <>
+              <div className="h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={donutStats}
+                      dataKey="total"
+                      nameKey="name"
+                      innerRadius={52}
+                      outerRadius={82}
+                      paddingAngle={3}
+                    >
+                      {donutStats.map((entry) => (
+                        <Cell key={entry.id} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value: number) => formatBRL(value, hideValues)}
+                      contentStyle={{
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-subtle)",
+                        borderRadius: "12px",
+                        color: "var(--text-primary)",
+                        fontSize: "12px",
+                      }}
+                      itemStyle={{ color: "var(--text-primary)" }}
+                      labelStyle={{ color: "var(--text-muted)" }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <ul className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {(() => {
+                  const grandTotal = donutStats.reduce((s, d) => s + d.total, 0);
+                  return donutStats.map((item) => {
+                    const share = grandTotal > 0 ? Math.round((item.total / grandTotal) * 100) : 0;
+                    return (
+                      <li
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-canvas px-2.5 py-1.5 text-xs"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: item.color }}
+                          />
+                          <span className="truncate text-ink">{item.name}</span>
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums text-muted">
+                          {share}% · {formatBRL(item.total, hideValues)}
+                        </span>
+                      </li>
+                    );
+                  });
+                })()}
+              </ul>
+            </>
           )}
         </div>
 
