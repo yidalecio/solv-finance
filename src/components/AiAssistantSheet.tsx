@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Send, Sparkles, X } from "lucide-react";
 import { useFinance } from "@/context/FinanceContext";
 
@@ -19,16 +19,21 @@ const SUGGESTION_CHIPS = [
 interface AiAssistantSheetProps {
   open: boolean;
   onClose: () => void;
+  initialPrompt?: string | null;
+  onClearInitialPrompt?: () => void;
 }
 
-export function AiAssistantSheet({ open, onClose }: AiAssistantSheetProps) {
+export function AiAssistantSheet({
+  open,
+  onClose,
+  initialPrompt,
+  onClearInitialPrompt,
+}: AiAssistantSheetProps) {
   const { isDemoMode } = useFinance();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!open) return null;
 
   const sendPrompt = async (text: string) => {
     const trimmed = text.trim();
@@ -60,6 +65,21 @@ export function AiAssistantSheet({ open, onClose }: AiAssistantSheetProps) {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (open && initialPrompt) {
+      const p = initialPrompt;
+      onClearInitialPrompt?.();
+      if (!isDemoMode) {
+        void sendPrompt(p);
+      } else {
+        setInput(p);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialPrompt]);
+
+  if (!open) return null;
 
   return (
     <div

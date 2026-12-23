@@ -21,6 +21,7 @@ import type {
   Account,
   AccountType,
   Category,
+  CategoryRule,
   Couple,
   FreeToSpendSummary,
   GoalContribution,
@@ -39,6 +40,7 @@ interface FinanceState {
   couple: Couple | null;
   accounts: Account[];
   categories: Category[];
+  categoryRules: CategoryRule[];
   transactions: Transaction[];
   goals: SharedGoal[];
   contributions: GoalContribution[];
@@ -120,6 +122,14 @@ interface FinanceContextValue extends FinanceState {
   deleteTransaction: (id: string) => Promise<void>;
   toggleTransactionScope: (id: string) => Promise<void>;
   updateCategoryLimit: (categoryId: string, monthlyLimit: number) => Promise<void>;
+  addCategory: (input: {
+    name: string;
+    color?: string;
+    monthlyLimit?: number;
+    type?: "expense" | "income";
+  }) => Promise<void>;
+  deleteCategory: (categoryId: string) => Promise<void>;
+  deleteCategoryRule: (ruleId: string) => Promise<void>;
   addGoal: (title: string, emoji: string, targetAmount: number, targetDate?: string) => Promise<void>;
   updateGoal: (id: string, patch: { title?: string; emoji?: string; targetAmount?: number }) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
@@ -145,6 +155,7 @@ function getInitialDemoState(): FinanceState {
     couple: DEMO_COUPLE,
     accounts: DEMO_ACCOUNTS,
     categories: DEMO_CATEGORIES,
+    categoryRules: [],
     transactions: DEMO_TRANSACTIONS,
     goals: DEMO_GOALS,
     contributions: DEMO_CONTRIBUTIONS,
@@ -211,7 +222,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       thirteenMonthsAgo.setMonth(thirteenMonthsAgo.getMonth() - 13);
       const thirteenMonthsAgoIso = thirteenMonthsAgo.toISOString();
 
-      const [profRes, accRes, catRes, txRes, billsRes] = await Promise.all([
+      const [profRes, accRes, catRes, txRes, billsRes, rulesRes] = await Promise.all([
         supabase.from("profiles").select("*").eq("id", uid).single(),
         supabase.from("accounts").select("*").order("created_at"),
         supabase.from("categories").select("*"),
@@ -222,6 +233,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           .order("occurred_at", { ascending: false })
           .limit(3000),
         supabase.from("recurring_bills").select("*").order("due_day"),
+        supabase.from("category_rules").select("*").eq("user_id", uid).order("created_at", { ascending: false }),
       ]);
 
       const prof = profRes.data;
@@ -322,6 +334,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           color: c.color,
           monthlyLimit: c.monthly_limit ? Number(c.monthly_limit) : undefined,
           type: c.type,
+        })),
+        categoryRules: (rulesRes.data ?? []).map((r) => ({
+          id: r.id,
+          matchText: r.match_text,
+          categoryId: r.category_id ?? undefined,
+          forceType: r.force_type ?? undefined,
         })),
         transactions: (txRes.data ?? []).map((t) => ({
           id: t.id,
@@ -949,6 +967,87 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
   );
 
+  const addCategory = useCallback(
+    async (input: {
+      name: string;
+      color?: string;
+      monthlyLimit?: number;
+      type?: "expense" | "income";
+    }) => {
+      const trimmed = input.name.trim();
+      if (!trimmed) return;
+      const color = input.color || "#10B981";
+      const type = input.type || "expense";
+
+      if (isDemoMode) {
+        const nextCat: Category = {
+          id: `cat-${Date.now()}`,
+          name: trimmed,
+          icon: "tag",
+          color,
+          monthlyLimit: input.monthlyLimit,
+          type,
+        };
+        persistDemo({
+          ...state,
+          categories: [...state.categories, nextCat],
+        });
+        return;
+      }
+
+      const supabase = createClient();
+      const { data: userData } = await supabase.auth.getUser();
+      if (!userData.user) return;
+
+      await supabase.from("categories").insert({
+        user_id: userData.user.id,
+        name: trimmed,
+        icon: "tag",
+        color,
+        monthly_limit: input.monthlyLimit ?? null,
+        type,
+      });
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const deleteCategory = useCallback(
+    async (categoryId: string) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          categories: state.categories.filter((c) => c.id !== categoryId),
+          transactions: state.transactions.map((t) =>
+            t.categoryId === categoryId ? { ...t, categoryId: undefined } : t
+          ),
+        });
+        return;
+      }
+
+      const supabase = createClient();
+      await supabase.from("categories").delete().eq("id", categoryId);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
+  const deleteCategoryRule = useCallback(
+    async (ruleId: string) => {
+      if (isDemoMode) {
+        persistDemo({
+          ...state,
+          categoryRules: (state.categoryRules ?? []).filter((r) => r.id !== ruleId),
+        });
+        return;
+      }
+      const supabase = createClient();
+      await supabase.from("category_rules").delete().eq("id", ruleId);
+      await loadFromStorageOrSupabase();
+    },
+    [isDemoMode, loadFromStorageOrSupabase, persistDemo, state]
+  );
+
   const addGoal = useCallback(
     async (title: string, emoji: string, targetAmount: number, targetDate?: string) => {
       const newGoal: SharedGoal = {
@@ -1316,6 +1415,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         deleteTransaction,
         toggleTransactionScope,
         updateCategoryLimit,
+        addCategory,
+        deleteCategory,
+        deleteCategoryRule,
         addGoal,
         updateGoal,
         deleteGoal,

@@ -3,12 +3,12 @@
 @tailwind utilities;
 
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --bg-canvas: #0B0E11;
-  --bg-surface: #131820;
-  --bg-elevated: #1B222D;
-  --border-subtle: #242D3B;
+  --bg-canvas: #090B0E;
+  --bg-surface: #12161D;
+  --bg-elevated: #1A202B;
+  --border-subtle: rgba(255, 255, 255, 0.07);
   --text-primary: #F3F6FA;
   --text-muted: #94A3B8;
   --accent-emerald: #10B981;
@@ -18,10 +18,10 @@
 }
 
 html.light {
-  --bg-canvas: #F7F8F6;
+  --bg-canvas: #F6F7F5;
   --bg-surface: #FFFFFF;
-  --bg-elevated: #EFF2F0;
-  --border-subtle: #E2E8F0;
+  --bg-elevated: #EDF0EE;
+  --border-subtle: rgba(15, 23, 42, 0.08);
   --text-primary: #0F172A;
   --text-muted: #64748B;
   --accent-emerald: #059669;
@@ -34,11 +34,16 @@ html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
+  overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
 .pb-safe-nav {

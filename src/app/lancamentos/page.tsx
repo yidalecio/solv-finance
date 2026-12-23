@@ -137,22 +137,22 @@ export default function LancamentosPage() {
       </div>
 
       {/* Totais do filtro */}
-      <section className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-borderSubtle bg-surface p-3">
+      <section className="grid grid-cols-3 gap-2">
+        <div className="min-w-0 rounded-2xl border border-borderSubtle bg-surface p-2.5 sm:p-3">
           <p className="text-[11px] text-muted">Entradas</p>
-          <p className="mt-0.5 font-mono text-sm font-bold text-emeraldAccent">
+          <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-emeraldAccent sm:text-sm">
             {formatBRL(totals.income, hideValues)}
           </p>
         </div>
-        <div className="rounded-2xl border border-borderSubtle bg-surface p-3">
+        <div className="min-w-0 rounded-2xl border border-borderSubtle bg-surface p-2.5 sm:p-3">
           <p className="text-[11px] text-muted">Gastos</p>
-          <p className="mt-0.5 font-mono text-sm font-bold text-ink">
+          <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-ink sm:text-sm">
             {formatBRL(totals.expense, hideValues)}
           </p>
         </div>
-        <div className="rounded-2xl border border-borderSubtle bg-surface p-3">
+        <div className="min-w-0 rounded-2xl border border-borderSubtle bg-surface p-2.5 sm:p-3">
           <p className="text-[11px] text-muted">Transferências</p>
-          <p className="mt-0.5 font-mono text-sm font-bold text-muted">
+          <p className="mt-0.5 truncate text-xs font-bold tabular-nums text-muted sm:text-sm">
             {formatBRL(totals.transfer, hideValues)}
           </p>
         </div>
@@ -167,15 +167,15 @@ export default function LancamentosPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar descrição ou estabelecimento..."
-            className="w-full rounded-xl border border-borderSubtle bg-canvas py-2.5 pl-9 pr-3 text-sm text-ink placeholder:text-muted focus:border-emeraldAccent focus:outline-none"
+            className="min-h-[42px] w-full rounded-xl border border-borderSubtle bg-canvas py-2 pl-9 pr-3 text-base text-ink placeholder:text-muted focus:border-emeraldAccent focus:outline-none sm:text-sm"
           />
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as "all" | TransactionType)}
             aria-label="Filtrar por tipo"
-            className="rounded-xl border border-borderSubtle bg-canvas px-2.5 py-2 text-xs text-ink"
+            className="min-h-[40px] rounded-xl border border-borderSubtle bg-canvas px-2.5 py-2 text-xs text-ink"
           >
             <option value="all">Todos tipos</option>
             <option value="expense">Gastos</option>
@@ -188,7 +188,7 @@ export default function LancamentosPage() {
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             aria-label="Filtrar por categoria"
-            className="rounded-xl border border-borderSubtle bg-canvas px-2.5 py-2 text-xs text-ink"
+            className="min-h-[40px] rounded-xl border border-borderSubtle bg-canvas px-2.5 py-2 text-xs text-ink"
           >
             <option value="all">Todas categorias</option>
             <option value="uncategorized">Sem categoria</option>
@@ -203,7 +203,7 @@ export default function LancamentosPage() {
             value={accountFilter}
             onChange={(e) => setAccountFilter(e.target.value)}
             aria-label="Filtrar por conta"
-            className="rounded-xl border border-borderSubtle bg-canvas px-2.5 py-2 text-xs text-ink"
+            className="col-span-2 min-h-[40px] rounded-xl border border-borderSubtle bg-canvas px-2.5 py-2 text-xs text-ink sm:col-span-1"
           >
             <option value="all">Todas contas</option>
             {accounts.map((a) => (

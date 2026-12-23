@@ -773,3 +773,81 @@ export function exportTransactionsToCsv(
 
   return `\uFEFF${[header, ...rows].join("\n")}`;
 }
+
+function normalizeAsciiText(input: string): string {
+  return input
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Detecta se uma descrição de Pix/transferência menciona o próprio titular (nome dinâmico de `profiles.full_name`).
+ */
+export function isSelfTransferByName(description: string, ownerFullName?: string | null): boolean {
+  if (!description || !ownerFullName) return false;
+  const normDesc = normalizeAsciiText(description);
+  const normName = normalizeAsciiText(ownerFullName);
+  if (!normDesc || !normName || normName.length < 4) return false;
+
+  const looksLikeTransfer =
+    normDesc.includes("pix") ||
+    normDesc.includes("transf") ||
+    normDesc.includes("ted") ||
+    normDesc.includes("doc");
+
+  if (!looksLikeTransfer) return false;
+
+  if (normDesc.includes(normName)) return true;
+
+  const parts = normName.split(" ").filter((p) => p.length >= 3);
+  if (parts.length >= 2) {
+    const first = parts[0];
+    return normDesc.includes(first) && parts.slice(1).some((p) => normDesc.includes(p));
+  }
+  return false;
+}
+
+/**
+ * Pareia saídas (`expense`) e entradas (`income`) de mesmo valor entre contas diferentes
+ * do mesmo usuário dentro de 24h, retornando os IDs que devem virar `transfer`.
+ */
+export function detectInternalTransferPairs(
+  transactions: Transaction[],
+  windowHours = 24
+): Set<string> {
+  const matchedIds = new Set<string>();
+  const maxDiffMs = windowHours * 60 * 60 * 1000;
+
+  const expenses = transactions.filter(
+    (t) => t.type === "expense" && Boolean(t.accountId) && t.amount > 0
+  );
+  const incomes = transactions.filter(
+    (t) => t.type === "income" && Boolean(t.accountId) && t.amount > 0
+  );
+
+  for (const exp of expenses) {
+    if (matchedIds.has(exp.id)) continue;
+    const expTime = Date.parse(exp.occurredAt);
+    if (Number.isNaN(expTime)) continue;
+
+    const match = incomes.find((inc) => {
+      if (matchedIds.has(inc.id)) return false;
+      if (!inc.accountId || inc.accountId === exp.accountId) return false;
+      if (Math.abs(inc.amount - exp.amount) >= 0.01) return false;
+      const incTime = Date.parse(inc.occurredAt);
+      if (Number.isNaN(incTime)) return false;
+      return Math.abs(incTime - expTime) <= maxDiffMs;
+    });
+
+    if (match) {
+      matchedIds.add(exp.id);
+      matchedIds.add(match.id);
+    }
+  }
+
+  return matchedIds;
+}

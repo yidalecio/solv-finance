@@ -3,21 +3,26 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
   CalendarClock,
+  Check,
   CreditCard,
   Landmark,
   Lock,
   Search,
+  Send,
   Sparkles,
+  Tag,
   TrendingUp,
 } from "lucide-react";
 import { useFinance } from "@/context/FinanceContext";
 import { formatBRL } from "@/lib/finance-engine";
 import { InstitutionBadge } from "@/components/InstitutionBadge";
 import { TransactionEditSheet } from "@/components/TransactionEditSheet";
+import { CategoriesManagerSheet } from "@/components/CategoriesManagerSheet";
 import type { Transaction } from "@/types/finance";
 
 export default function HomePage() {
@@ -29,11 +34,19 @@ export default function HomePage() {
     summary,
     hideValues,
     isDemoMode,
+    updateTransaction,
+    applyCategoryRule,
   } = useFinance();
 
   const [query, setQuery] = useState("");
   const [scopeFilter, setScopeFilter] = useState<"all" | "personal" | "shared">("all");
   const [accountFilter, setAccountFilter] = useState<string>("all");
+  const [askPrompt, setAskPrompt] = useState("");
+  const [skippedTriageIds, setSkippedTriageIds] = useState<string[]>([]);
+  const [saveRuleOnTriage, setSaveRuleOnTriage] = useState(true);
+  const [triageAiLoading, setTriageAiLoading] = useState(false);
+  const [triageAiHint, setTriageAiHint] = useState<string | null>(null);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
 
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
 
@@ -83,8 +96,104 @@ export default function HomePage() {
   const getAccount = (id?: string) => accounts.find((a) => a.id === id);
   const getCategory = (id?: string) => categories.find((c) => c.id === id);
 
+  const currentMonthKey = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  }, []);
+
+  const uncategorizedExpenses = useMemo(() => {
+    return transactions.filter(
+      (t) =>
+        t.type === "expense" &&
+        !t.categoryId &&
+        t.occurredAt.startsWith(currentMonthKey) &&
+        !skippedTriageIds.includes(t.id)
+    );
+  }, [transactions, currentMonthKey, skippedTriageIds]);
+
+  const triageItem = uncategorizedExpenses[0] ?? null;
+
+  const quickCategories = useMemo(
+    () => categories.filter((c) => c.type === "expense").slice(0, 5),
+    [categories]
+  );
+
+  const budgetAlert = useMemo(() => {
+    const spentByCat = new Map<string, number>();
+    for (const t of transactions) {
+      if (t.type === "expense" && t.categoryId && t.occurredAt.startsWith(currentMonthKey)) {
+        spentByCat.set(t.categoryId, (spentByCat.get(t.categoryId) ?? 0) + t.amount);
+      }
+    }
+    for (const cat of categories) {
+      if (cat.monthlyLimit && cat.monthlyLimit > 0) {
+        const spent = spentByCat.get(cat.id) ?? 0;
+        const pct = Math.round((spent / cat.monthlyLimit) * 100);
+        if (pct >= 85) {
+          return { name: cat.name, pct };
+        }
+      }
+    }
+    return null;
+  }, [transactions, categories, currentMonthKey]);
+
+  const handleOpenAskSolv = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = askPrompt.trim();
+    if (!q) return;
+    setAskPrompt("");
+    window.dispatchEvent(new CustomEvent("solv:open-ai", { detail: { prompt: q } }));
+  };
+
+  const handleTriageAssign = async (
+    tx: Transaction,
+    categoryId?: string,
+    forceType?: Transaction["type"]
+  ) => {
+    setTriageAiHint(null);
+    if (saveRuleOnTriage) {
+      await applyCategoryRule(tx, categoryId, forceType);
+    } else {
+      await updateTransaction(tx.id, {
+        ...(categoryId !== undefined ? { categoryId } : {}),
+        ...(forceType ? { type: forceType, categoryId: forceType === "transfer" ? undefined : categoryId } : {}),
+      });
+    }
+  };
+
+  const handleTriageAiSuggest = async (tx: Transaction) => {
+    setTriageAiLoading(true);
+    setTriageAiHint(null);
+    try {
+      if (isDemoMode) {
+        const fallbackCat = quickCategories[0];
+        if (fallbackCat) {
+          setTriageAiHint(`Sugestão: ${fallbackCat.name}`);
+        }
+        return;
+      }
+      const res = await fetch("/api/ai/categorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: tx.description, amount: tx.amount }),
+      });
+      const data = (await res.json()) as { categoryName?: string; categoryId?: string };
+      if (data.categoryId) {
+        await handleTriageAssign(tx, data.categoryId);
+      } else if (data.categoryName) {
+        setTriageAiHint(`Sugestão IA: ${data.categoryName}`);
+      } else {
+        setTriageAiHint("Não foi possível sugerir automaticamente.");
+      }
+    } catch {
+      setTriageAiHint("Erro ao consultar IA.");
+    } finally {
+      setTriageAiLoading(false);
+    }
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Onboarding limpo quando usuário real ainda não tem contas */}
       {!isDemoMode && accounts.length === 0 && (
         <section className="rounded-3xl border border-emeraldAccent/40 bg-emeraldAccent/10 p-5">
@@ -106,16 +215,16 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* Hero Card — Única Métrica Principal */}
-      <section className="rounded-3xl border border-borderSubtle bg-surface p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      {/* Hero Card — Design Fintech Moderno (camadas + tipografia geométrica) */}
+      <section className="rounded-3xl border border-borderSubtle bg-gradient-to-br from-emeraldAccent/[0.08] via-surface to-surface p-5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-xs font-medium text-muted">Livre para gastar no mês</p>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight font-mono tabular-nums sm:text-4xl">
+            <h1 className="mt-1 text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl">
               {formatBRL(summary.freeToSpend, hideValues)}
             </h1>
             <p className="mt-1.5 text-xs text-muted">
-              Já descontando contas fixas pendentes • Reserva Blindada fora da conta
+              Contas fixas já descontadas • Reserva Blindada protegida
             </p>
             {summary.openCardTotal > 0 && (
               <p
@@ -125,19 +234,19 @@ export default function HomePage() {
                     : "text-muted"
                 }`}
               >
-                Se pagar as faturas abertas agora:{" "}
-                <span className="font-mono font-semibold">
+                Se pagar faturas agora:{" "}
+                <span className="font-semibold tabular-nums">
                   {formatBRL(summary.freeToSpend - summary.openCardTotal, hideValues)}
                 </span>
               </p>
             )}
           </div>
 
-          <div className="rounded-2xl border border-emeraldAccent/30 bg-emeraldAccent/10 px-4 py-2.5 text-right">
+          <div className="inline-flex w-fit items-center gap-2 rounded-2xl bg-emeraldAccent/12 px-3.5 py-2 text-left sm:flex-col sm:items-end sm:gap-0.5 sm:text-right">
             <p className="text-[11px] font-medium text-emeraldAccent">
-              Teto Diário ({summary.daysUntilPayday}d p/ pagamento)
+              Teto ({summary.daysUntilPayday}d)
             </p>
-            <p className="text-lg font-bold font-mono tabular-nums text-emeraldAccent">
+            <p className="text-base font-bold tabular-nums text-emeraldAccent sm:text-lg">
               {formatBRL(summary.dailyCap, hideValues)}/dia
             </p>
           </div>
@@ -146,24 +255,157 @@ export default function HomePage() {
         <div className="mt-4 grid grid-cols-3 gap-2 border-t border-borderSubtle pt-3 text-xs">
           <div>
             <span className="text-muted">Entradas</span>
-            <p className="mt-0.5 font-mono font-semibold tabular-nums text-emeraldAccent">
+            <p className="mt-0.5 font-bold tabular-nums text-emeraldAccent">
               {formatBRL(summary.monthlyIncome, hideValues)}
             </p>
           </div>
           <div>
             <span className="text-muted">Gastos</span>
-            <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">
+            <p className="mt-0.5 font-bold tabular-nums text-ink">
               {formatBRL(summary.monthlyExpense, hideValues)}
             </p>
           </div>
           <div>
             <span className="text-muted">Guardado</span>
-            <p className="mt-0.5 font-mono font-semibold tabular-nums text-coupleAccent">
+            <p className="mt-0.5 font-bold tabular-nums text-coupleAccent">
               {formatBRL(summary.monthlySaved, hideValues)}
             </p>
           </div>
         </div>
       </section>
+
+      {/* IA Proativa no Início ("Pergunte ao Solv...") + Alerta */}
+      <section className="space-y-2">
+        <form
+          onSubmit={handleOpenAskSolv}
+          className="flex items-center gap-2 rounded-2xl border border-borderSubtle bg-surface px-3 py-1.5"
+        >
+          <Sparkles className="h-4 w-4 shrink-0 text-emeraldAccent" />
+          <input
+            type="text"
+            value={askPrompt}
+            onChange={(e) => setAskPrompt(e.target.value)}
+            placeholder="Pergunte ao Solv... (ex.: onde posso economizar?)"
+            aria-label="Pergunte ao Solv"
+            className="min-h-[40px] flex-1 bg-transparent text-base text-ink placeholder:text-muted focus:outline-none sm:text-sm"
+          />
+          <button
+            type="submit"
+            disabled={!askPrompt.trim()}
+            aria-label="Enviar pergunta ao Solv"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emeraldAccent text-slate-950 disabled:opacity-40"
+          >
+            <Send className="h-4 w-4" />
+          </button>
+        </form>
+
+        {budgetAlert && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-amberAccent/30 bg-amberAccent/10 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2 text-amberAccent">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                <strong>{budgetAlert.name}</strong> já atingiu{" "}
+                <strong>{budgetAlert.pct}%</strong> do teto mensal.
+              </span>
+            </div>
+            <Link href="/analytics" className="shrink-0 font-semibold text-amberAccent underline">
+              Ver
+            </Link>
+          </div>
+        )}
+      </section>
+
+      {/* Triagem em 1 toque (Pierre-inspired) */}
+      {triageItem && (
+        <section className="rounded-3xl border border-emeraldAccent/25 bg-surface p-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-2 w-2 rounded-full bg-emeraldAccent" />
+              <h2 className="text-xs font-bold uppercase tracking-wide text-emeraldAccent">
+                Triagem rápida ({uncategorizedExpenses.length} pendente{uncategorizedExpenses.length > 1 ? "s" : ""})
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSkippedTriageIds((prev) => [...prev, triageItem.id])}
+              className="text-xs font-medium text-muted hover:text-ink"
+            >
+              Pular
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-canvas p-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-ink">{triageItem.description}</p>
+              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
+                {getAccount(triageItem.accountId) && (
+                  <InstitutionBadge institution={getAccount(triageItem.accountId)!.institution} />
+                )}
+                <span>
+                  {new Date(triageItem.occurredAt).toLocaleDateString("pt-BR", {
+                    day: "2-digit",
+                    month: "short",
+                  })}
+                </span>
+              </div>
+            </div>
+            <p className="shrink-0 text-sm font-bold tabular-nums text-ink">
+              -{formatBRL(triageItem.amount, hideValues)}
+            </p>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {quickCategories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => void handleTriageAssign(triageItem, cat.id)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-elevated px-3 text-xs font-semibold text-ink transition-colors hover:bg-emeraldAccent/15 hover:text-emeraldAccent active:scale-95"
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: cat.color }}
+                />
+                {cat.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={triageAiLoading}
+              onClick={() => void handleTriageAiSuggest(triageItem)}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-emeraldAccent/15 px-3 text-xs font-semibold text-emeraldAccent active:scale-95 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {triageAiLoading ? "..." : "IA"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleTriageAssign(triageItem, undefined, "transfer")}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-elevated px-3 text-xs font-semibold text-muted hover:text-ink active:scale-95"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              Transferência
+            </button>
+          </div>
+
+          {triageAiHint && (
+            <p className="mt-2 text-xs font-medium text-emeraldAccent">{triageAiHint}</p>
+          )}
+
+          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[11px] text-muted">
+            <input
+              type="checkbox"
+              checked={saveRuleOnTriage}
+              onChange={(e) => setSaveRuleOnTriage(e.target.checked)}
+              className="h-3.5 w-3.5 accent-emerald-500"
+            />
+            <span>
+              <Check className="mr-0.5 inline h-3 w-3 text-emeraldAccent" />
+              Lembrar para próximos lançamentos iguais
+            </span>
+          </label>
+        </section>
+      )}
 
       {/* Bento Grid 2x2 */}
       <section className="grid grid-cols-2 gap-3">
@@ -172,7 +414,7 @@ export default function HomePage() {
             <span>Reserva Blindada</span>
             <Lock className="h-4 w-4 text-emeraldAccent" />
           </div>
-          <p className="mt-2 text-lg font-bold font-mono tabular-nums">
+          <p className="mt-2 text-lg font-bold tabular-nums">
             {formatBRL(summary.protectedTotal, hideValues)}
           </p>
           <p className="mt-1 text-[11px] text-emeraldAccent">Intocável • Fora do saldo livre</p>
@@ -183,7 +425,7 @@ export default function HomePage() {
             <span>Faturas Abertas</span>
             <CreditCard className="h-4 w-4 text-amberAccent" />
           </div>
-          <p className="mt-2 text-lg font-bold font-mono tabular-nums">
+          <p className="mt-2 text-lg font-bold tabular-nums">
             {formatBRL(summary.openCardTotal, hideValues)}
           </p>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
@@ -200,7 +442,7 @@ export default function HomePage() {
             <span>Rendimento CDI</span>
             <TrendingUp className="h-4 w-4 text-emeraldAccent" />
           </div>
-          <p className="mt-2 text-lg font-bold font-mono tabular-nums text-emeraldAccent">
+          <p className="mt-2 text-lg font-bold tabular-nums text-emeraldAccent">
             +{formatBRL(summary.estimatedMonthlyYield, hideValues)}
           </p>
           <p className="mt-1 text-[11px] text-muted">Estimativa líquida mensal</p>
@@ -213,7 +455,7 @@ export default function HomePage() {
           </div>
           {nextBill ? (
             <>
-              <p className="mt-2 text-lg font-bold font-mono tabular-nums">
+              <p className="mt-2 text-lg font-bold tabular-nums">
                 {formatBRL(nextBill.amount, hideValues)}
               </p>
               <p className="mt-1 truncate text-[11px] text-muted">
@@ -238,6 +480,14 @@ export default function HomePage() {
               Ver todos →
             </Link>
           </div>
+          <button
+            type="button"
+            onClick={() => setCategoriesOpen(true)}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-elevated px-2.5 text-xs font-medium text-muted hover:text-ink"
+          >
+            <Tag className="h-3.5 w-3.5" />
+            Categorias
+          </button>
           <div className="relative w-full sm:w-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
@@ -350,7 +600,7 @@ export default function HomePage() {
 
                     <div className="shrink-0 text-right">
                       <p
-                        className={`font-mono text-sm font-bold tabular-nums ${
+                        className={`text-sm font-bold tabular-nums ${
                           isIncome
                             ? "text-emeraldAccent"
                             : isGoal
@@ -380,6 +630,7 @@ export default function HomePage() {
 
       {/* Sheet Completo de Edição & Exclusão */}
       <TransactionEditSheet tx={selectedTx} onClose={() => setSelectedTx(null)} />
+      <CategoriesManagerSheet open={categoriesOpen} onClose={() => setCategoriesOpen(false)} />
     </div>
   );
 }

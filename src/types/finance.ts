@@ -51,6 +51,13 @@ export interface Category {
   type: "expense" | "income";
 }
 
+export interface CategoryRule {
+  id: string;
+  matchText: string;
+  categoryId?: string;
+  forceType?: TransactionType;
+}
+
 export interface Transaction {
   id: string;
   userId: string;

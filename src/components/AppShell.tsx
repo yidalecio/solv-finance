@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -35,6 +35,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiInitialPrompt, setAiInitialPrompt] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const custom = ev as CustomEvent<{ prompt?: string }>;
+      if (custom.detail?.prompt) {
+        setAiInitialPrompt(custom.detail.prompt);
+      }
+      setAiOpen(true);
+    };
+    window.addEventListener("solv:open-ai", handler);
+    return () => window.removeEventListener("solv:open-ai", handler);
+  }, []);
 
   if (pathname === "/login") {
     return <>{children}</>;
@@ -91,54 +104,68 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Content */}
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-30 border-b border-borderSubtle/80 bg-canvas/90 backdrop-blur-md">
-          <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emeraldAccent/15 text-emeraldAccent font-bold lg:hidden">
+        <header className="sticky top-0 z-30 border-b border-borderSubtle bg-canvas/85 backdrop-blur-xl safe-top">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emeraldAccent/15 text-sm font-bold text-emeraldAccent lg:hidden">
                 {BRAND.monogram}
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight lg:hidden">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="truncate text-base font-bold tracking-tight lg:hidden">
                   {BRAND.name}
                 </span>
-                <span className="rounded-full border border-borderSubtle bg-surface px-2 py-0.5 text-[11px] font-medium text-muted">
-                  {isLoading ? "Conectando" : isDemoMode ? "Demo" : "Ao vivo"}
+                <span
+                  title={isLoading ? "Conectando" : isDemoMode ? "Modo Demo" : "Ao vivo"}
+                  className="inline-flex items-center gap-1 rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-muted"
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isLoading
+                        ? "bg-amberAccent animate-pulse"
+                        : isDemoMode
+                          ? "bg-muted"
+                          : "bg-emeraldAccent"
+                    }`}
+                  />
+                  <span className="hidden sm:inline">
+                    {isLoading ? "Conectando" : isDemoMode ? "Demo" : "Ao vivo"}
+                  </span>
                 </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setAiOpen(true)}
                 aria-label="Assistente IA"
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-emeraldAccent/40 bg-emeraldAccent/10 text-emeraldAccent transition-colors active:scale-95 hover:bg-emeraldAccent/20"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-emeraldAccent/12 text-emeraldAccent transition-colors active:scale-95 hover:bg-emeraldAccent/20 sm:h-11 sm:w-11"
               >
-                <Sparkles className="h-5 w-5" />
+                <Sparkles className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
               </button>
               <button
                 type="button"
                 onClick={toggleHideValues}
                 aria-label={hideValues ? "Mostrar valores" : "Ocultar valores"}
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-muted transition-colors active:scale-95 hover:text-ink"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-muted transition-colors active:scale-95 hover:text-ink sm:h-11 sm:w-11"
               >
-                {hideValues ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                {hideValues ? <EyeOff className="h-[18px] w-[18px] sm:h-5 sm:w-5" /> : <Eye className="h-[18px] w-[18px] sm:h-5 sm:w-5" />}
               </button>
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-muted transition-colors active:scale-95 hover:text-ink"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-muted transition-colors active:scale-95 hover:text-ink sm:h-11 sm:w-11"
               >
-                {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+                {theme === "dark" ? <Sun className="h-[18px] w-[18px] sm:h-5 sm:w-5" /> : <Moon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />}
               </button>
 
               {isDemoMode ? (
                 <Link
                   href="/login"
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emeraldAccent/40 bg-emeraldAccent/10 px-3 text-xs font-semibold text-emeraldAccent"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emeraldAccent px-3 text-xs font-bold text-slate-950 transition-transform active:scale-95 sm:min-h-[44px] sm:px-3.5"
                 >
-                  <LogIn className="h-4 w-4" />
+                  <LogIn className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   <span>Entrar</span>
                 </Link>
               ) : (
@@ -146,7 +173,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setProfileOpen(true)}
                   aria-label="Abrir perfil"
-                  className="flex h-11 items-center gap-2 rounded-xl border border-borderSubtle bg-surface px-2.5 text-xs font-semibold text-ink"
+                  className="flex h-10 items-center gap-1.5 rounded-xl bg-surface px-2.5 text-xs font-semibold text-ink sm:h-11"
                 >
                   <span className="text-base">{profile.avatarEmoji ?? "🙂"}</span>
                   <span className="hidden sm:inline">{profile.fullName.split(" ")[0]}</span>
@@ -229,7 +256,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <QuickAddSheet open={quickAddOpen} onClose={() => setQuickAddOpen(false)} />
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} />
-      <AiAssistantSheet open={aiOpen} onClose={() => setAiOpen(false)} />
+      <AiAssistantSheet
+        open={aiOpen}
+        initialPrompt={aiInitialPrompt}
+        onClearInitialPrompt={() => setAiInitialPrompt(null)}
+        onClose={() => {
+          setAiOpen(false);
+          setAiInitialPrompt(null);
+        }}
+      />
     </div>
   );
 }

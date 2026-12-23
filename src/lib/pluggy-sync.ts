@@ -1,5 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { reconcileIncomingTransactions } from "@/lib/finance-engine";
+import {
+  detectInternalTransferPairs,
+  isSelfTransferByName,
+  reconcileIncomingTransactions,
+} from "@/lib/finance-engine";
 import {
   fetchPluggyAccounts,
   fetchPluggyInvestments,
@@ -61,6 +65,13 @@ export async function syncPluggyForUser(
 
   const apiKey = await getPluggyApiKey();
   const fromDate = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+  const { data: profileRow } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("id", userId)
+    .maybeSingle();
+  const ownerFullName = (profileRow?.full_name as string | null) ?? null;
 
   // Carrega transações recentes para conciliação anti-duplicidade (48h)
   const { data: existingTxRows } = await supabase
@@ -221,12 +232,22 @@ export async function syncPluggyForUser(
         const base = mapPluggyTransaction(tx, localAccountId, accType);
         const merchantKey = normalizeMerchantKey(base.description);
         const rule = merchantKey ? ruleByMatch.get(merchantKey) : undefined;
-        const resolvedType = rule?.forceType ?? base.type;
-        const matchedCategoryId = rule
-          ? rule.categoryId
-          : base.suggestedCategoryName
-            ? (categoryIdByName.get(base.suggestedCategoryName.toLowerCase()) ?? null)
-            : null;
+        let resolvedType = rule?.forceType ?? base.type;
+        if (
+          !rule?.forceType &&
+          resolvedType !== "transfer" &&
+          isSelfTransferByName(base.description, ownerFullName)
+        ) {
+          resolvedType = "transfer";
+        }
+        const matchedCategoryId =
+          resolvedType === "transfer"
+            ? null
+            : rule
+              ? rule.categoryId
+              : base.suggestedCategoryName
+                ? (categoryIdByName.get(base.suggestedCategoryName.toLowerCase()) ?? null)
+                : null;
         categoryByExternalId.set(base.externalId, matchedCategoryId);
         providerCatByExternalId.set(base.externalId, base.providerCategory);
 
@@ -528,6 +549,44 @@ export async function syncPluggyForUser(
         last_synced_at: new Date().toISOString(),
       })
       .eq("id", item.id);
+  }
+
+  // Pareia transferências entre contas próprias do mesmo usuário (ex.: Pix Inter -> PicPay/99Pay)
+  try {
+    const { data: recentRows } = await supabase
+      .from("transactions")
+      .select("id, user_id, account_id, scope, type, amount, description, occurred_at, source, split_ratio_owner, user_edited")
+      .eq("user_id", userId)
+      .gte("occurred_at", fromDate)
+      .order("occurred_at", { ascending: false })
+      .limit(400);
+
+    const editableRecent: Transaction[] = (recentRows ?? [])
+      .filter((r) => !r.user_edited)
+      .map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        accountId: r.account_id ?? undefined,
+        scope: r.scope,
+        type: r.type,
+        amount: Number(r.amount),
+        description: r.description,
+        occurredAt: r.occurred_at,
+        source: r.source,
+        splitRatioOwner: Number(r.split_ratio_owner ?? 0.5),
+      }));
+
+    const pairedIds = Array.from(detectInternalTransferPairs(editableRecent));
+    for (let i = 0; i < pairedIds.length; i += 25) {
+      const chunk = pairedIds.slice(i, i + 25);
+      await supabase
+        .from("transactions")
+        .update({ type: "transfer", category_id: null })
+        .in("id", chunk);
+      reconciledCount += chunk.length;
+    }
+  } catch {
+    // Não interrompe sync principal caso pareamento falhe
   }
 
   return {

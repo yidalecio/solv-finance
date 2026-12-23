@@ -4,7 +4,9 @@ import {
   buildInstallmentProjection,
   calculateFreeToSpend,
   calculateGoalProjection,
+  detectInternalTransferPairs,
   estimateMonthlyCdiYield,
+  isSelfTransferByName,
   parseOfxOrCsv,
   parseQuickEntryLocal,
   reconcileIncomingTransactions,
@@ -259,4 +261,53 @@ test("calculateFreeToSpend exclui conta fixa vinculada a cartão de crédito", (
   const summary = calculateFreeToSpend(DEMO_ACCOUNTS, DEMO_TRANSACTIONS, bills, 5, today);
   // Conta livre 1450 - apenas b-chk (50) = 1400 (b-card excluída pois já compõe a fatura)
   assert.equal(summary.freeToSpend, 1400);
+});
+
+test("isSelfTransferByName identifica Pix para o próprio titular ignorando acentos", () => {
+  assert.equal(
+    isSelfTransferByName("Pix enviado para MARIA SILVA OLIVEIRA", "Maria Silva Oliveira"),
+    true
+  );
+  assert.equal(
+    isSelfTransferByName("PIX RECEBIDO JOSE CARLOS", "José Carlos Pereira"),
+    true
+  );
+  assert.equal(
+    isSelfTransferByName("Compra Supermercado Central", "Maria Silva Oliveira"),
+    false
+  );
+});
+
+test("detectInternalTransferPairs pareia saída e entrada de mesmo valor entre contas distintas em 24h", () => {
+  const txs = [
+    {
+      ...DEMO_TRANSACTIONS[1],
+      id: "tx-out",
+      accountId: "acc-1",
+      type: "expense" as const,
+      amount: 350,
+      occurredAt: "2026-12-20T10:00:00Z",
+    },
+    {
+      ...DEMO_TRANSACTIONS[0],
+      id: "tx-in",
+      accountId: "acc-2",
+      type: "income" as const,
+      amount: 350,
+      occurredAt: "2026-12-20T10:05:00Z",
+    },
+    {
+      ...DEMO_TRANSACTIONS[1],
+      id: "tx-other",
+      accountId: "acc-1",
+      type: "expense" as const,
+      amount: 80,
+      occurredAt: "2026-12-20T12:00:00Z",
+    },
+  ];
+
+  const matched = detectInternalTransferPairs(txs);
+  assert.equal(matched.has("tx-out"), true);
+  assert.equal(matched.has("tx-in"), true);
+  assert.equal(matched.has("tx-other"), false);
 });
