@@ -10,8 +10,9 @@ import {
   mapPluggyAccountType,
   mapPluggyInstitution,
   mapPluggyTransaction,
+  normalizeMerchantKey,
 } from "@/lib/pluggy";
-import type { Institution, Transaction } from "@/types/finance";
+import type { Institution, Transaction, TransactionType } from "@/types/finance";
 
 export interface SyncPluggyResult {
   syncedItems: number;
@@ -93,6 +94,28 @@ export async function syncPluggyForUser(
     if (cat.name && cat.id) {
       categoryIdByName.set(String(cat.name).toLowerCase(), String(cat.id));
     }
+  }
+
+  // Regras aprendidas de categorização (migration 005; fallback silencioso se ainda não existir)
+  const ruleByMatch = new Map<
+    string,
+    { categoryId: string | null; forceType: TransactionType | null }
+  >();
+  try {
+    const { data: ruleRows } = await supabase
+      .from("category_rules")
+      .select("match_text, category_id, force_type")
+      .eq("user_id", userId);
+    for (const r of ruleRows ?? []) {
+      if (r.match_text) {
+        ruleByMatch.set(String(r.match_text), {
+          categoryId: (r.category_id as string | null) ?? null,
+          forceType: (r.force_type as TransactionType | null) ?? null,
+        });
+      }
+    }
+  } catch {
+    // Tabela category_rules ainda não criada
   }
 
   let syncedAccounts = 0;
@@ -196,9 +219,14 @@ export async function syncPluggyForUser(
       const providerCatByExternalId = new Map<string, string | null>();
       const mappedIncoming: Transaction[] = remoteTxs.map((tx) => {
         const base = mapPluggyTransaction(tx, localAccountId, accType);
-        const matchedCategoryId = base.suggestedCategoryName
-          ? (categoryIdByName.get(base.suggestedCategoryName.toLowerCase()) ?? null)
-          : null;
+        const merchantKey = normalizeMerchantKey(base.description);
+        const rule = merchantKey ? ruleByMatch.get(merchantKey) : undefined;
+        const resolvedType = rule?.forceType ?? base.type;
+        const matchedCategoryId = rule
+          ? rule.categoryId
+          : base.suggestedCategoryName
+            ? (categoryIdByName.get(base.suggestedCategoryName.toLowerCase()) ?? null)
+            : null;
         categoryByExternalId.set(base.externalId, matchedCategoryId);
         providerCatByExternalId.set(base.externalId, base.providerCategory);
 
@@ -209,7 +237,7 @@ export async function syncPluggyForUser(
           splitRatioOwner: 0.5,
           categoryId: matchedCategoryId ?? undefined,
           accountId: base.accountId,
-          type: base.type,
+          type: resolvedType,
           amount: base.amount,
           description: base.description,
           occurredAt: base.occurredAt,

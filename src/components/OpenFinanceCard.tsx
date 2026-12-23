@@ -174,6 +174,11 @@ export function OpenFinanceCard() {
           data.goalDepositsDetected ? ` e ${data.goalDepositsDetected} aporte(s) detectado(s)` : ""
         }.`
       );
+      if (!isDemoMode) {
+        void fetch("/api/ai/categorize", { method: "POST" })
+          .then((r) => (r.ok ? refreshData() : undefined))
+          .catch(() => undefined);
+      }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Erro ao sincronizar.");
     } finally {
