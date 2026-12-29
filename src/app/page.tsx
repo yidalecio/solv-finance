@@ -117,6 +117,20 @@ export default function HomePage() {
             <p className="mt-1.5 text-xs text-muted">
               Já descontando contas fixas pendentes • Reserva Blindada fora da conta
             </p>
+            {summary.openCardTotal > 0 && (
+              <p
+                className={`mt-1 text-xs font-medium ${
+                  summary.freeToSpend - summary.openCardTotal < 0
+                    ? "text-coralAccent"
+                    : "text-muted"
+                }`}
+              >
+                Se pagar as faturas abertas agora:{" "}
+                <span className="font-mono font-semibold">
+                  {formatBRL(summary.freeToSpend - summary.openCardTotal, hideValues)}
+                </span>
+              </p>
+            )}
           </div>
 
           <div className="rounded-2xl border border-emeraldAccent/30 bg-emeraldAccent/10 px-4 py-2.5 text-right">
@@ -215,7 +229,15 @@ export default function HomePage() {
       {/* Feed de Lançamentos Recentes */}
       <section className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold">Últimos Lançamentos</h2>
+          <div className="flex items-center gap-3">
+            <h2 className="text-base font-bold">Últimos Lançamentos</h2>
+            <Link
+              href="/lancamentos"
+              className="text-xs font-semibold text-emeraldAccent hover:underline"
+            >
+              Ver todos →
+            </Link>
+          </div>
           <div className="relative w-full sm:w-56">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <input

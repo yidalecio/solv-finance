@@ -151,27 +151,62 @@ export function OpenFinanceCard() {
   const handleSyncAll = async (pluggyItemId?: string) => {
     if (isDemoMode) return;
     setBusy(true);
-    setStatusMsg("Sincronizando contas e extratos...");
+
+    const targets = pluggyItemId
+      ? [{ pluggy_item_id: pluggyItemId, connector_name: "banco" }]
+      : items.length > 0
+        ? items
+        : [{ pluggy_item_id: "", connector_name: "contas" }];
+
+    let totalAccounts = 0;
+    let totalImported = 0;
+    let totalGoals = 0;
+
     try {
-      const res = await fetch("/api/pluggy/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(pluggyItemId ? { pluggyItemId } : {}),
-      });
-      const data = (await res.json()) as {
-        syncedAccounts?: number;
-        importedTransactions?: number;
-        reconciledCount?: number;
-        goalDepositsDetected?: number;
-        error?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Falha na sincronização.");
+      for (let idx = 0; idx < targets.length; idx += 1) {
+        const target = targets[idx];
+        setStatusMsg(
+          targets.length > 1
+            ? `Sincronizando ${idx + 1}/${targets.length}: ${target.connector_name}...`
+            : "Sincronizando contas e extratos..."
+        );
+
+        const res = await fetch("/api/pluggy/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            target.pluggy_item_id ? { pluggyItemId: target.pluggy_item_id } : {}
+          ),
+        });
+        const raw = await res.text();
+        let data: {
+          syncedAccounts?: number;
+          importedTransactions?: number;
+          reconciledCount?: number;
+          goalDepositsDetected?: number;
+          error?: string;
+        } = {};
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          throw new Error(
+            res.status === 504
+              ? `Tempo limite excedido ao sincronizar ${target.connector_name}. Tente novamente.`
+              : `Erro do servidor (${res.status}) ao sincronizar.`
+          );
+        }
+
+        if (!res.ok) throw new Error(data.error || "Falha na sincronização.");
+        totalAccounts += data.syncedAccounts ?? 0;
+        totalImported += data.importedTransactions ?? 0;
+        totalGoals += data.goalDepositsDetected ?? 0;
+      }
 
       await fetchItems();
       await refreshData();
       setStatusMsg(
-        `Sincronizado: ${data.syncedAccounts ?? 0} conta(s), ${data.importedTransactions ?? 0} novo(s) lançamento(s)${
-          data.goalDepositsDetected ? ` e ${data.goalDepositsDetected} aporte(s) detectado(s)` : ""
+        `Sincronizado: ${totalAccounts} conta(s), ${totalImported} novo(s) lançamento(s)${
+          totalGoals ? ` e ${totalGoals} aporte(s) detectado(s)` : ""
         }.`
       );
       if (!isDemoMode) {

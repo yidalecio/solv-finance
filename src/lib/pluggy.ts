@@ -1,4 +1,5 @@
 import type { AccountType, Institution, TransactionType } from "@/types/finance";
+export { normalizeMerchantKey } from "@/lib/finance-engine";
 
 const PLUGGY_API_BASE = "https://api.pluggy.ai";
 
@@ -215,22 +216,6 @@ export function mapPluggyAccountType(type: string, subtype?: string): AccountTyp
   if (type === "CREDIT" || subtype === "CREDIT_CARD") return "credit_card";
   if (subtype === "SAVINGS_ACCOUNT" || subtype === "SAVINGS") return "savings_pot";
   return "checking";
-}
-
-/** Normalize a merchant/transaction description into a stable grouping key. */
-export function normalizeMerchantKey(description: string): string {
-  const stripped = description
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/^(compra no d[eé]bito|pix (?:enviado|recebido)|pagamento efetuado|compra no cr[eé]dito)\s*-\s*/i, "")
-    .replace(/\d{4,}/g, " ")
-    .replace(/(?:\s+[a-z]{2,3})+$/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!stripped) return "";
-  return stripped.split(" ").slice(0, 3).join(" ");
 }
 
 /** Map Pluggy category strings to Solv's default PT-BR category names. */

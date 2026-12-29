@@ -2,6 +2,13 @@
 
 Todas as mudanças notáveis do **Solv (`solv-finance`)** serão documentadas neste arquivo.
 
+## [0.4.0] - 2026-12-18
+
+### Added
+- **Detecção Automática de Assinaturas (`detectSubscriptionCandidates`):** Identifica cobranças mensais recorrentes nos extratos e permite cadastrar como conta fixa em 1 clique (com aviso `no cartão` e proteção para não descontar duas vezes no *Livre para gastar*).
+- **Explorador Completo `/lancamentos`:** Página dedicada com seletor de mês (incluindo parcelas futuras), busca, filtros por tipo/categoria/conta, totais e agrupamento por dia.
+- **Insights do Raio-X & Início:** Fatia `"Sem categoria"` na distribuição, ranking `"Onde mais gastei"` (top 8 estabelecimentos do mês) e indicador de saldo após quitação das faturas abertas no Início.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

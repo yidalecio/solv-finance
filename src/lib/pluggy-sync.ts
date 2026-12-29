@@ -271,6 +271,14 @@ export async function syncPluggyForUser(
       }
 
       const freshIncoming: Transaction[] = [];
+      const updatesToApply: Array<{
+        id: string;
+        type: string;
+        description: string;
+        category_id: string | null;
+        provider_category: string | null;
+      }> = [];
+
       for (const inc of mappedIncoming) {
         const extId = inc.externalId;
         if (!extId) continue;
@@ -290,18 +298,33 @@ export async function syncPluggyForUser(
             (dbRow.provider_category ?? null) !== nextProvCat;
 
           if (changed) {
-            await supabase
-              .from("transactions")
-              .update({
-                type: inc.type,
-                description: inc.description,
-                category_id: nextCatId,
-                provider_category: nextProvCat,
-              })
-              .eq("id", dbRow.id);
-            reconciledCount += 1;
+            updatesToApply.push({
+              id: dbRow.id,
+              type: inc.type,
+              description: inc.description,
+              category_id: nextCatId,
+              provider_category: nextProvCat,
+            });
           }
         }
+      }
+
+      for (let i = 0; i < updatesToApply.length; i += 15) {
+        const batch = updatesToApply.slice(i, i + 15);
+        await Promise.all(
+          batch.map((u) =>
+            supabase
+              .from("transactions")
+              .update({
+                type: u.type,
+                description: u.description,
+                category_id: u.category_id,
+                provider_category: u.provider_category,
+              })
+              .eq("id", u.id)
+          )
+        );
+        reconciledCount += batch.length;
       }
 
       const { toInsert, mergedExternalIds } = reconcileIncomingTransactions(

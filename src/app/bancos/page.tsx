@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   Bot,
@@ -15,6 +15,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Repeat,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { useFinance } from "@/context/FinanceContext";
 import {
+  detectSubscriptionCandidates,
   estimateMonthlyCdiYield,
   exportTransactionsToCsv,
   formatBRL,
@@ -64,6 +66,34 @@ export default function BancosPage() {
   const [selectedImportAccount, setSelectedImportAccount] = useState(accounts[0]?.id ?? "");
   const [importStatus, setImportStatus] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [ignoredSubs, setIgnoredSubs] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("solv.ignoredSubscriptions");
+      if (raw) setIgnoredSubs(JSON.parse(raw) as string[]);
+    } catch {
+      // ignore storage error
+    }
+  }, []);
+
+  const subscriptionCandidates = useMemo(
+    () =>
+      detectSubscriptionCandidates(transactions, recurringBills).filter(
+        (c) => !ignoredSubs.includes(c.key)
+      ),
+    [transactions, recurringBills, ignoredSubs]
+  );
+
+  const handleIgnoreSub = (key: string) => {
+    const next = Array.from(new Set([...ignoredSubs, key]));
+    setIgnoredSubs(next);
+    try {
+      localStorage.setItem("solv.ignoredSubscriptions", JSON.stringify(next));
+    } catch {
+      // ignore storage error
+    }
+  };
 
   // Modal Conta (Criar / Editar)
   const [accModalOpen, setAccModalOpen] = useState(false);
@@ -407,6 +437,79 @@ export default function BancosPage() {
               </article>
             );
           })}
+        </section>
+      )}
+
+      {/* Assinaturas detectadas */}
+      {subscriptionCandidates.length > 0 && (
+        <section className="rounded-3xl border border-indigo-500/30 bg-indigo-500/5 p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <Repeat className="h-5 w-5 text-indigo-400" />
+            <div>
+              <h2 className="text-base font-bold">Assinaturas detectadas</h2>
+              <p className="text-xs text-muted">
+                Cobranças recorrentes encontradas nos seus extratos
+              </p>
+            </div>
+          </div>
+          <ul className="divide-y divide-borderSubtle">
+            {subscriptionCandidates.map((cand) => {
+              const acc = accounts.find((a) => a.id === cand.accountId);
+              const isCard = acc?.type === "credit_card";
+              const subsCatId = categories.find(
+                (c) => c.name.toLowerCase() === "assinaturas"
+              )?.id;
+
+              return (
+                <li
+                  key={cand.key}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-semibold text-ink">{cand.title}</p>
+                      {isCard && (
+                        <span className="rounded-full bg-amberAccent/15 px-2 py-0.5 text-[10px] font-semibold text-amberAccent">
+                          no cartão
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted">
+                      <span className="font-mono font-semibold text-ink">
+                        {formatBRL(cand.amount, hideValues)}
+                      </span>{" "}
+                      • dia ~{cand.dueDay} • {cand.occurrences} meses
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void addRecurringBill({
+                          title: cand.title,
+                          amount: cand.amount,
+                          dueDay: cand.dueDay,
+                          categoryId: subsCatId,
+                          accountId: cand.accountId,
+                          scope: "personal",
+                        })
+                      }
+                      className="rounded-xl bg-emeraldAccent px-3 py-1.5 text-[11px] font-bold text-slate-950"
+                    >
+                      Adicionar como conta fixa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleIgnoreSub(cand.key)}
+                      className="rounded-xl border border-borderSubtle bg-surface px-2.5 py-1.5 text-[11px] font-medium text-muted hover:text-ink"
+                    >
+                      Ignorar
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 

@@ -22,6 +22,7 @@ import {
   buildMonthlyCalendarEvents,
   buildMonthlyFlowSeries,
   formatBRL,
+  normalizeMerchantKey,
 } from "@/lib/finance-engine";
 
 export default function AnalyticsPage() {
@@ -81,6 +82,53 @@ export default function AnalyticsPage() {
       })
       .sort((a, b) => b.total - a.total);
   }, [categories, transactions, selectedMonthKey]);
+
+  const uncategorizedTotal = useMemo(() => {
+    const sum = transactions
+      .filter(
+        (t) =>
+          t.type === "expense" &&
+          !t.categoryId &&
+          t.occurredAt.startsWith(selectedMonthKey)
+      )
+      .reduce((acc, t) => acc + t.amount * (t.scope === "shared" ? t.splitRatioOwner : 1), 0);
+    return Math.round(sum * 100) / 100;
+  }, [transactions, selectedMonthKey]);
+
+  const donutStats = useMemo(() => {
+    const items = categoryStats
+      .filter((c) => c.total > 0)
+      .map((c) => ({ id: c.id, name: c.name, total: c.total, color: c.color }));
+    if (uncategorizedTotal > 0) {
+      items.push({
+        id: "__uncategorized__",
+        name: "Sem categoria",
+        total: uncategorizedTotal,
+        color: "#64748B",
+      });
+    }
+    return items;
+  }, [categoryStats, uncategorizedTotal]);
+
+  const topMerchants = useMemo(() => {
+    const map = new Map<string, { label: string; total: number; count: number }>();
+    for (const t of transactions) {
+      if (t.type !== "expense" || !t.occurredAt.startsWith(selectedMonthKey)) continue;
+      const key = normalizeMerchantKey(t.description) || t.description.toLowerCase().slice(0, 24);
+      const val = t.amount * (t.scope === "shared" ? t.splitRatioOwner : 1);
+      const prev = map.get(key);
+      if (prev) {
+        prev.total += val;
+        prev.count += 1;
+      } else {
+        map.set(key, { label: key, total: val, count: 1 });
+      }
+    }
+    return Array.from(map.values())
+      .map((m) => ({ ...m, total: Math.round(m.total * 100) / 100 }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 8);
+  }, [transactions, selectedMonthKey]);
 
   const installmentData = useMemo(
     () => buildInstallmentProjection(transactions, 6, selectedDate),
@@ -342,7 +390,7 @@ export default function AnalyticsPage() {
       <section className="grid gap-4 md:grid-cols-2">
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
           <h2 className="mb-2 text-base font-bold">Distribuição por Categoria</h2>
-          {categoryStats.every((c) => c.total === 0) ? (
+          {donutStats.length === 0 ? (
             <div className="flex h-56 items-center justify-center text-xs text-muted">
               Sem gastos registrados neste mês.
             </div>
@@ -351,18 +399,16 @@ export default function AnalyticsPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={categoryStats.filter((c) => c.total > 0)}
+                    data={donutStats}
                     dataKey="total"
                     nameKey="name"
                     innerRadius={52}
                     outerRadius={82}
                     paddingAngle={3}
                   >
-                    {categoryStats
-                      .filter((c) => c.total > 0)
-                      .map((entry) => (
-                        <Cell key={entry.id} fill={entry.color} />
-                      ))}
+                    {donutStats.map((entry) => (
+                      <Cell key={entry.id} fill={entry.color} />
+                    ))}
                   </Pie>
                   <Tooltip
                     formatter={(value: number) => formatBRL(value, hideValues)}
@@ -429,9 +475,44 @@ export default function AnalyticsPage() {
                 </div>
               </div>
             ))}
+            {uncategorizedTotal > 0 && (
+              <div className="pt-1 border-t border-borderSubtle/60">
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-muted">Sem categoria</span>
+                  <span className="font-mono tabular-nums text-muted">
+                    {formatBRL(uncategorizedTotal, hideValues)}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
+
+      {/* Onde mais gastei */}
+      {topMerchants.length > 0 && (
+        <section className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
+          <h2 className="mb-3 text-base font-bold">Onde mais gastei</h2>
+          <ul className="divide-y divide-borderSubtle/70">
+            {topMerchants.map((m) => (
+              <li
+                key={m.label}
+                className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0 text-xs"
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <span className="truncate font-medium capitalize text-ink">{m.label}</span>
+                  <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-mono text-muted">
+                    {m.count}x
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono font-semibold tabular-nums text-ink">
+                  {formatBRL(m.total, hideValues)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Mapa de Parcelas Futuras + Evolução Patrimonial Real */}
       <section className="grid gap-4 md:grid-cols-2">
