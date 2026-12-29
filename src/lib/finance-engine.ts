@@ -851,3 +851,141 @@ export function detectInternalTransferPairs(
 
   return matchedIds;
 }
+
+export interface InvestmentProjectionPoint {
+  month: number;
+  label: string;
+  invested: number;
+  grossTotal: number;
+  netTotal: number;
+  netYield: number;
+}
+
+/**
+ * Simula juros compostos com tabela regressiva brasileira de IR sobre o rendimento:
+ * até 6m = 22,5% | 7-12m = 20% | 13-24m = 17,5% | >24m = 15%.
+ */
+export function projectInvestmentGrowth(params: {
+  principal: number;
+  monthlyContribution: number;
+  annualRatePct: number;
+  months: number;
+  applyIr?: boolean;
+}): {
+  points: InvestmentProjectionPoint[];
+  finalInvested: number;
+  finalGross: number;
+  finalNet: number;
+  finalNetYield: number;
+  estimatedMonthlyPassive: number;
+} {
+  const {
+    principal,
+    monthlyContribution,
+    annualRatePct,
+    months,
+    applyIr = true,
+  } = params;
+  const safePrincipal = Math.max(0, principal);
+  const safeMonthly = Math.max(0, monthlyContribution);
+  const safeMonths = Math.max(1, Math.min(360, Math.round(months)));
+  const monthlyRate = Math.pow(1 + Math.max(0, annualRatePct) / 100, 1 / 12) - 1;
+
+  const points: InvestmentProjectionPoint[] = [];
+  let balance = safePrincipal;
+  let totalInvested = safePrincipal;
+
+  for (let m = 1; m <= safeMonths; m++) {
+    balance = balance * (1 + monthlyRate) + safeMonthly;
+    totalInvested += safeMonthly;
+    const grossYield = Math.max(0, balance - totalInvested);
+    const irRate = !applyIr
+      ? 0
+      : m <= 6
+        ? 0.225
+        : m <= 12
+          ? 0.2
+          : m <= 24
+            ? 0.175
+            : 0.15;
+    const netYield = grossYield * (1 - irRate);
+    const netTotal = totalInvested + netYield;
+
+    const shouldPush =
+      safeMonths <= 12 || m === 1 || m % 3 === 0 || m === safeMonths;
+    if (shouldPush) {
+      points.push({
+        month: m,
+        label: m % 12 === 0 ? `${m / 12}a` : `${m}m`,
+        invested: Math.round(totalInvested * 100) / 100,
+        grossTotal: Math.round(balance * 100) / 100,
+        netTotal: Math.round(netTotal * 100) / 100,
+        netYield: Math.round(netYield * 100) / 100,
+      });
+    }
+  }
+
+  const last = points[points.length - 1];
+  const estimatedMonthlyPassive =
+    Math.round(last.netTotal * monthlyRate * 0.85 * 100) / 100;
+
+  return {
+    points,
+    finalInvested: last.invested,
+    finalGross: last.grossTotal,
+    finalNet: last.netTotal,
+    finalNetYield: last.netYield,
+    estimatedMonthlyPassive,
+  };
+}
+
+export interface PortfolioTip {
+  id: string;
+  severity: "info" | "opportunity" | "warning";
+  title: string;
+  description: string;
+}
+
+export function buildPortfolioTips(params: {
+  accounts: Account[];
+  totalInvested: number;
+  topInstitutionPct: number;
+  topInstitutionLabel: string;
+}): PortfolioTip[] {
+  const { accounts, totalInvested, topInstitutionPct, topInstitutionLabel } = params;
+  const tips: PortfolioTip[] = [];
+
+  const idleChecking = accounts
+    .filter((a) => (a.type === "checking" || a.type === "cash") && a.balance > 500 && a.cdiPercent <= 0)
+    .reduce((sum, a) => sum + a.balance, 0);
+
+  if (idleChecking > 500) {
+    const potentialMonthly = estimateMonthlyCdiYield(idleChecking, 100);
+    tips.push({
+      id: "idle-cash",
+      severity: "opportunity",
+      title: "Saldo parado sem rendimento",
+      description: `Você tem ${formatBRL(idleChecking)} em conta rendendo 0% do CDI. Em um CDB 100% CDI com liquidez diária, renderia cerca de +${formatBRL(potentialMonthly)}/mês líquidos.`,
+    });
+  }
+
+  if (totalInvested > 0 && topInstitutionPct >= 70) {
+    tips.push({
+      id: "concentration",
+      severity: "warning",
+      title: `Concentração alta em ${topInstitutionLabel}`,
+      description: `${topInstitutionPct}% da sua carteira está em uma única instituição. Diversificar entre bancos/corretoras ajuda na proteção do FGC e reduz risco operacional.`,
+    });
+  }
+
+  if (totalInvested > 0) {
+    tips.push({
+      id: "compound-habit",
+      severity: "info",
+      title: "Poder do aporte recorrente",
+      description: "Use o simulador ao lado para testar quanto pequenos aportes mensais extras antecipam suas metas de longo prazo.",
+    });
+  }
+
+  return tips;
+}

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildInstallmentProjection,
+  buildPortfolioTips,
   calculateFreeToSpend,
   calculateGoalProjection,
   detectInternalTransferPairs,
@@ -9,6 +10,7 @@ import {
   isSelfTransferByName,
   parseOfxOrCsv,
   parseQuickEntryLocal,
+  projectInvestmentGrowth,
   reconcileIncomingTransactions,
 } from "../finance-engine";
 import {
@@ -310,4 +312,42 @@ test("detectInternalTransferPairs pareia saída e entrada de mesmo valor entre c
   assert.equal(matched.has("tx-out"), true);
   assert.equal(matched.has("tx-in"), true);
   assert.equal(matched.has("tx-other"), false);
+});
+
+test("projectInvestmentGrowth projeta juros compostos líquidos pós-IR", () => {
+  const res = projectInvestmentGrowth({
+    principal: 5000,
+    monthlyContribution: 500,
+    annualRatePct: 14,
+    months: 24,
+    applyIr: true,
+  });
+
+  assert.equal(res.finalInvested, 17000);
+  assert.ok(res.finalGross > res.finalNet);
+  assert.ok(res.finalNet > res.finalInvested);
+  assert.ok(res.estimatedMonthlyPassive > 0);
+});
+
+test("buildPortfolioTips identifica saldo parado a 0% CDI e concentração", () => {
+  const tips = buildPortfolioTips({
+    accounts: [
+      {
+        id: "chk-idle",
+        userId: DEMO_USER_ID,
+        name: "Conta Parada",
+        institution: "santander",
+        type: "checking",
+        balance: 2000,
+        cdiPercent: 0,
+        isProtected: false,
+      },
+    ],
+    totalInvested: 10000,
+    topInstitutionPct: 80,
+    topInstitutionLabel: "PicPay",
+  });
+
+  assert.ok(tips.some((t) => t.id === "idle-cash"));
+  assert.ok(tips.some((t) => t.id === "concentration"));
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   ArrowLeftRight,
   Bot,
@@ -31,7 +32,6 @@ import {
   parseOfxOrCsv,
 } from "@/lib/finance-engine";
 import { InstitutionBadge } from "@/components/InstitutionBadge";
-import { InvestmentsPortfolioCard } from "@/components/InvestmentsPortfolioCard";
 import { OpenFinanceCard } from "@/components/OpenFinanceCard";
 import type { Account, AccountType, Institution } from "@/types/finance";
 
@@ -341,8 +341,14 @@ export default function BancosPage() {
 
       {subTab === "accounts" && (
       <>
-      {/* Carteira de Investimentos */}
-      <InvestmentsPortfolioCard />
+      {/* Atalho para a aba dedicada de Investimentos */}
+      <Link
+        href="/investimentos"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-emeraldAccent/25 bg-emeraldAccent/10 px-4 py-3 text-xs font-semibold text-emeraldAccent transition-colors hover:bg-emeraldAccent/15"
+      >
+        <span>Carteira de investimentos, simulador e projeções têm aba própria agora</span>
+        <span className="shrink-0 font-bold">Abrir →</span>
+      </Link>
 
       {/* Contas e Cofrinhos */}
       {accounts.length === 0 ? (

@@ -15,6 +15,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  TrendingUp,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
 import { useFinance } from "@/context/FinanceContext";
@@ -25,6 +26,14 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { THEME_PRESETS } from "@/config/themes";
 
 const NAV_ITEMS = [
+  { href: "/", label: "Início", icon: Home },
+  { href: "/investimentos", label: "Investimentos", icon: TrendingUp },
+  { href: "/analytics", label: "Relatórios", icon: BarChart3 },
+  { href: "/casal", label: "Metas", icon: Target },
+  { href: "/bancos", label: "Bancos", icon: Landmark },
+];
+
+const MOBILE_BOTTOM_ITEMS = [
   { href: "/", label: "Início", icon: Home },
   { href: "/analytics", label: "Relatórios", icon: BarChart3 },
   { href: "/casal", label: "Metas", icon: Target },
@@ -138,6 +147,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
+              <Link
+                href="/investimentos"
+                aria-label="Investimentos e Projeções"
+                className={`flex h-11 w-11 items-center justify-center rounded-xl transition-colors active:scale-95 lg:hidden ${
+                  pathname === "/investimentos"
+                    ? "bg-emeraldAccent/20 text-emeraldAccent"
+                    : "bg-surface text-muted hover:text-ink"
+                }`}
+              >
+                <TrendingUp className="h-5 w-5" />
+              </Link>
               <button
                 type="button"
                 onClick={() => setAiOpen(true)}
@@ -212,7 +232,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-borderSubtle bg-surface/95 backdrop-blur-lg safe-bottom lg:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-5 items-center px-2 py-1.5">
-          {NAV_ITEMS.slice(0, 2).map((item) => {
+          {MOBILE_BOTTOM_ITEMS.slice(0, 2).map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
             return (
@@ -240,7 +260,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          {NAV_ITEMS.slice(2).map((item) => {
+          {MOBILE_BOTTOM_ITEMS.slice(2).map((item) => {
             const active = pathname === item.href;
             const Icon = item.icon;
             const activeColor =
