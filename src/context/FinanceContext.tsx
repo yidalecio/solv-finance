@@ -16,6 +16,7 @@ import {
   reconcileIncomingTransactions,
 } from "@/lib/finance-engine";
 import { createClient, isSupabaseConfigured } from "@/lib/supabase/client";
+import { isLightTheme, THEME_PRESETS, type ThemePreset } from "@/config/themes";
 import { normalizeMerchantKey } from "@/lib/pluggy";
 import type {
   Account,
@@ -94,9 +95,11 @@ interface FinanceContextValue extends FinanceState {
   isDemoMode: boolean;
   hideValues: boolean;
   theme: "dark" | "light";
+  themePreset: ThemePreset;
   summary: FreeToSpendSummary;
   toggleHideValues: () => void;
   toggleTheme: () => void;
+  setThemePreset: (preset: ThemePreset) => void;
   updateProfile: (patch: {
     fullName?: string;
     avatarEmoji?: string;
@@ -174,23 +177,40 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isDemoMode, setIsDemoMode] = useState(true);
   const [hideValues, setHideValues] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [themePreset, setThemePresetState] = useState<ThemePreset>("obsidian");
+  const theme: "dark" | "light" = isLightTheme(themePreset) ? "light" : "dark";
+
+  const applyThemeDom = useCallback((preset: ThemePreset) => {
+    document.documentElement.setAttribute("data-theme", preset);
+    document.documentElement.classList.toggle("light", isLightTheme(preset));
+  }, []);
 
   useEffect(() => {
     try {
       const prefsRaw = localStorage.getItem(PREFS_STORAGE_KEY);
       if (prefsRaw) {
-        const prefs = JSON.parse(prefsRaw) as { hideValues?: boolean; theme?: "dark" | "light" };
+        const prefs = JSON.parse(prefsRaw) as {
+          hideValues?: boolean;
+          theme?: "dark" | "light";
+          themePreset?: ThemePreset;
+        };
         if (typeof prefs.hideValues === "boolean") setHideValues(prefs.hideValues);
-        if (prefs.theme === "light" || prefs.theme === "dark") {
-          setTheme(prefs.theme);
-          document.documentElement.classList.toggle("light", prefs.theme === "light");
-        }
+        const validIds = new Set(THEME_PRESETS.map((t) => t.id));
+        const resolved: ThemePreset =
+          prefs.themePreset && validIds.has(prefs.themePreset)
+            ? prefs.themePreset
+            : prefs.theme === "light"
+              ? "paper"
+              : "obsidian";
+        setThemePresetState(resolved);
+        applyThemeDom(resolved);
+      } else {
+        applyThemeDom("obsidian");
       }
     } catch {
       // ignore storage errors
     }
-  }, []);
+  }, [applyThemeDom]);
 
   const loadFromStorageOrSupabase = useCallback(async () => {
     setIsLoading(true);
@@ -440,26 +460,38 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setHideValues((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ hideValues: next, theme }));
+        localStorage.setItem(
+          PREFS_STORAGE_KEY,
+          JSON.stringify({ hideValues: next, theme, themePreset })
+        );
       } catch {
         // ignore
       }
       return next;
     });
-  }, [theme]);
+  }, [theme, themePreset]);
+
+  const setThemePreset = useCallback(
+    (preset: ThemePreset) => {
+      setThemePresetState(preset);
+      applyThemeDom(preset);
+      const nextMode = isLightTheme(preset) ? "light" : "dark";
+      try {
+        localStorage.setItem(
+          PREFS_STORAGE_KEY,
+          JSON.stringify({ hideValues, theme: nextMode, themePreset: preset })
+        );
+      } catch {
+        // ignore
+      }
+    },
+    [applyThemeDom, hideValues]
+  );
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next = prev === "dark" ? "light" : "dark";
-      document.documentElement.classList.toggle("light", next === "light");
-      try {
-        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({ hideValues, theme: next }));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, [hideValues]);
+    const nextPreset: ThemePreset = isLightTheme(themePreset) ? "obsidian" : "paper";
+    setThemePreset(nextPreset);
+  }, [setThemePreset, themePreset]);
 
   const updateProfile = useCallback(
     async (patch: {
@@ -1411,9 +1443,11 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         isDemoMode,
         hideValues,
         theme,
+        themePreset,
         summary,
         toggleHideValues,
         toggleTheme,
+        setThemePreset,
         updateProfile,
         signOut,
         addAccount,

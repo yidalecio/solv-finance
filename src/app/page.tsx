@@ -216,7 +216,7 @@ export default function HomePage() {
       )}
 
       {/* Hero Card — Design Fintech Moderno (camadas + tipografia geométrica) */}
-      <section className="rounded-3xl border border-borderSubtle bg-gradient-to-br from-emeraldAccent/[0.08] via-surface to-surface p-5 shadow-sm">
+      <section className="hero-card-surface rounded-3xl border border-borderSubtle p-5 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="text-xs font-medium text-muted">Livre para gastar no mês</p>
@@ -483,7 +483,7 @@ export default function HomePage() {
           <button
             type="button"
             onClick={() => setCategoriesOpen(true)}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-elevated px-2.5 text-xs font-medium text-muted hover:text-ink"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-elevated px-3 text-xs font-medium text-muted hover:text-ink"
           >
             <Tag className="h-3.5 w-3.5" />
             Categorias
@@ -514,7 +514,7 @@ export default function HomePage() {
               key={f.id}
               type="button"
               onClick={() => setScopeFilter(f.id)}
-              className={`min-h-[34px] rounded-full px-3 text-xs font-semibold ${
+              className={`min-h-[40px] rounded-full px-3.5 text-xs font-semibold ${
                 scopeFilter === f.id
                   ? "bg-emeraldAccent/15 text-emeraldAccent"
                   : "bg-elevated text-muted"

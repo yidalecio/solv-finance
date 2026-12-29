@@ -21,6 +21,8 @@ import { useFinance } from "@/context/FinanceContext";
 import { AiAssistantSheet } from "@/components/AiAssistantSheet";
 import { QuickAddSheet } from "@/components/QuickAddSheet";
 import { ProfileSheet } from "@/components/ProfileSheet";
+import { UserAvatar } from "@/components/UserAvatar";
+import { THEME_PRESETS } from "@/config/themes";
 
 const NAV_ITEMS = [
   { href: "/", label: "Início", icon: Home },
@@ -31,7 +33,8 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { profile, isDemoMode, isLoading, hideValues, theme, toggleHideValues, toggleTheme } = useFinance();
+  const { profile, isDemoMode, isLoading, hideValues, theme, themePreset, toggleHideValues, toggleTheme } = useFinance();
+  const activeThemeMeta = THEME_PRESETS.find((t) => t.id === themePreset);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
@@ -112,7 +115,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="truncate text-base font-bold tracking-tight lg:hidden">
-                  {BRAND.name}
+                  {BRAND.name} {activeThemeMeta?.accentIcon ? activeThemeMeta.accentIcon : ""}
                 </span>
                 <span
                   title={isLoading ? "Conectando" : isDemoMode ? "Modo Demo" : "Ao vivo"}
@@ -134,38 +137,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => setAiOpen(true)}
                 aria-label="Assistente IA"
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-emeraldAccent/12 text-emeraldAccent transition-colors active:scale-95 hover:bg-emeraldAccent/20 sm:h-11 sm:w-11"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-emeraldAccent/12 text-emeraldAccent transition-colors active:scale-95 hover:bg-emeraldAccent/20"
               >
-                <Sparkles className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+                <Sparkles className="h-5 w-5" />
               </button>
               <button
                 type="button"
                 onClick={toggleHideValues}
                 aria-label={hideValues ? "Mostrar valores" : "Ocultar valores"}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-muted transition-colors active:scale-95 hover:text-ink sm:h-11 sm:w-11"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-surface text-muted transition-colors active:scale-95 hover:text-ink"
               >
-                {hideValues ? <EyeOff className="h-[18px] w-[18px] sm:h-5 sm:w-5" /> : <Eye className="h-[18px] w-[18px] sm:h-5 sm:w-5" />}
+                {hideValues ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
               <button
                 type="button"
                 onClick={toggleTheme}
                 aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface text-muted transition-colors active:scale-95 hover:text-ink sm:h-11 sm:w-11"
+                className="flex h-11 w-11 items-center justify-center rounded-xl bg-surface text-muted transition-colors active:scale-95 hover:text-ink"
               >
-                {theme === "dark" ? <Sun className="h-[18px] w-[18px] sm:h-5 sm:w-5" /> : <Moon className="h-[18px] w-[18px] sm:h-5 sm:w-5" />}
+                {theme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
               </button>
 
               {isDemoMode ? (
                 <Link
                   href="/login"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-emeraldAccent px-3 text-xs font-bold text-slate-950 transition-transform active:scale-95 sm:min-h-[44px] sm:px-3.5"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emeraldAccent px-3.5 text-xs font-bold text-slate-950 transition-transform active:scale-95"
                 >
-                  <LogIn className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <LogIn className="h-4 w-4" />
                   <span>Entrar</span>
                 </Link>
               ) : (
@@ -173,9 +176,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={() => setProfileOpen(true)}
                   aria-label="Abrir perfil"
-                  className="flex h-10 items-center gap-1.5 rounded-xl bg-surface px-2.5 text-xs font-semibold text-ink sm:h-11"
+                  className="flex h-11 items-center gap-2 rounded-xl bg-surface px-2.5 text-xs font-semibold text-ink transition-colors hover:bg-elevated"
                 >
-                  <span className="text-base">{profile.avatarEmoji ?? "🙂"}</span>
+                  <UserAvatar
+                    fullName={profile.fullName}
+                    avatarValue={profile.avatarEmoji}
+                    size="sm"
+                  />
                   <span className="hidden sm:inline">{profile.fullName.split(" ")[0]}</span>
                 </button>
               )}
