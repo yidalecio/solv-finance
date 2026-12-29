@@ -41,6 +41,7 @@ export default function AnalyticsPage() {
   } = useFinance();
 
   const [monthOffset, setMonthOffset] = useState(0);
+  const [subTab, setSubTab] = useState<"overview" | "budgets" | "future">("overview");
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [limitInput, setLimitInput] = useState("");
   const [aiInsights, setAiInsights] = useState<{ bullets: string[]; savingTip: string } | null>(null);
@@ -233,9 +234,9 @@ export default function AnalyticsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Raio-X Financeiro</h1>
+          <h1 className="text-xl font-bold tracking-tight">Relatórios Financeiros</h1>
           <p className="text-xs text-muted">
-            Dados 100% reais das suas contas, categorias, parcelas e calendário
+            Dados reais das suas contas, categorias, parcelas e calendário
           </p>
         </div>
 
@@ -262,7 +263,33 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
+      {/* Sub-abas limpas do Relatório */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-borderSubtle bg-surface p-1">
+        {(
+          [
+            { id: "overview", label: "Visão Geral" },
+            { id: "budgets", label: "Orçamento & Gastos" },
+            { id: "future", label: "Futuro & Patrimônio" },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setSubTab(t.id)}
+            className={`min-h-[42px] rounded-xl px-2 text-xs font-semibold transition-colors ${
+              subTab === t.id
+                ? "bg-emeraldAccent/15 text-emeraldAccent"
+                : "text-muted hover:text-ink"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {/* Diagnóstico Inteligente */}
+      {subTab === "overview" && (
+      <>
       <section className="rounded-3xl border border-emeraldAccent/30 bg-emeraldAccent/5 p-4 sm:p-5">
         <div className="mb-2 flex items-center gap-2 text-sm font-bold text-emeraldAccent">
           <Sparkles className="h-4 w-4" />
@@ -386,8 +413,12 @@ export default function AnalyticsPage() {
           </ResponsiveContainer>
         </div>
       </section>
+      </>
+      )}
 
       {/* Categorias Donut + Orçamento Editável */}
+      {subTab === "budgets" && (
+      <>
       <section className="grid gap-4 md:grid-cols-2">
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
           <h2 className="mb-2 text-base font-bold">Distribuição por Categoria</h2>
@@ -551,8 +582,12 @@ export default function AnalyticsPage() {
           </ul>
         </section>
       )}
+      </>
+      )}
 
       {/* Mapa de Parcelas Futuras + Evolução Patrimonial Real */}
+      {subTab === "future" && (
+      <>
       <section className="grid gap-4 md:grid-cols-2">
         <div className="rounded-3xl border border-borderSubtle bg-surface p-4 sm:p-5">
           <h2 className="mb-3 text-base font-bold">Mapa de Parcelas Futuras (6 meses)</h2>
@@ -650,6 +685,8 @@ export default function AnalyticsPage() {
           })}
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 }

@@ -43,6 +43,7 @@ export default function HomePage() {
   const [accountFilter, setAccountFilter] = useState<string>("all");
   const [askPrompt, setAskPrompt] = useState("");
   const [skippedTriageIds, setSkippedTriageIds] = useState<string[]>([]);
+  const [triageResolvedCount, setTriageResolvedCount] = useState(0);
   const [saveRuleOnTriage, setSaveRuleOnTriage] = useState(true);
   const [triageAiLoading, setTriageAiLoading] = useState(false);
   const [triageAiHint, setTriageAiHint] = useState<string | null>(null);
@@ -100,6 +101,29 @@ export default function HomePage() {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   }, []);
+
+  const monthPace = useMemo(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const day = now.getDate();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const monthPct = Math.round((day / daysInMonth) * 100);
+
+    const prevDate = new Date(year, month - 1, 1);
+    const prevKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}`;
+    let curMtd = 0;
+    let prevMtd = 0;
+    for (const t of transactions) {
+      if (t.type !== "expense") continue;
+      const tDay = parseInt(t.occurredAt.slice(8, 10), 10);
+      if (tDay > day) continue;
+      if (t.occurredAt.startsWith(currentMonthKey)) curMtd += t.amount;
+      else if (t.occurredAt.startsWith(prevKey)) prevMtd += t.amount;
+    }
+    const deltaPct = prevMtd > 0 ? Math.round(((curMtd - prevMtd) / prevMtd) * 100) : null;
+    return { day, daysInMonth, monthPct, curMtd, prevMtd, deltaPct };
+  }, [transactions, currentMonthKey]);
 
   const uncategorizedExpenses = useMemo(() => {
     return transactions.filter(
@@ -159,6 +183,7 @@ export default function HomePage() {
         ...(forceType ? { type: forceType, categoryId: forceType === "transfer" ? undefined : categoryId } : {}),
       });
     }
+    setTriageResolvedCount((c) => c + 1);
   };
 
   const handleTriageAiSuggest = async (tx: Transaction) => {
@@ -272,6 +297,32 @@ export default function HomePage() {
             </p>
           </div>
         </div>
+
+        {/* Ritmo do Mês + Comparativo até hoje */}
+        <div className="mt-3.5 border-t border-borderSubtle pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+            <span>
+              Ritmo do mês: <strong className="text-ink">Dia {monthPace.day}/{monthPace.daysInMonth}</strong> ({monthPace.monthPct}%)
+            </span>
+            {monthPace.deltaPct !== null && (
+              <span
+                className={`font-semibold ${
+                  monthPace.deltaPct <= 0 ? "text-emeraldAccent" : "text-amberAccent"
+                }`}
+              >
+                {monthPace.deltaPct <= 0
+                  ? `${Math.abs(monthPace.deltaPct)}% menos gastos vs. mês passado`
+                  : `${monthPace.deltaPct}% acima do mês passado`}
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+            <div
+              className="h-full rounded-full bg-emeraldAccent transition-all duration-300"
+              style={{ width: `${monthPace.monthPct}%` }}
+            />
+          </div>
+        </div>
       </section>
 
       {/* IA Proativa no Início ("Pergunte ao Solv...") + Alerta */}
@@ -315,24 +366,55 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Triagem em 1 toque (Pierre-inspired) */}
+      {/* Triagem em 1 toque (Pierre-inspired + Progresso) */}
+      {!triageItem && triageResolvedCount > 0 && (
+        <section className="flex items-center justify-between gap-3 rounded-2xl border border-emeraldAccent/30 bg-emeraldAccent/10 px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs font-semibold text-emeraldAccent">
+            <Check className="h-4 w-4 shrink-0" />
+            <span>
+              Triagem em dia! Você organizou {triageResolvedCount} lançamento{triageResolvedCount > 1 ? "s" : ""} agora.
+            </span>
+          </div>
+        </section>
+      )}
       {triageItem && (
         <section className="rounded-3xl border border-emeraldAccent/25 bg-surface p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="inline-flex h-2 w-2 rounded-full bg-emeraldAccent" />
               <h2 className="text-xs font-bold uppercase tracking-wide text-emeraldAccent">
                 Triagem rápida ({uncategorizedExpenses.length} pendente{uncategorizedExpenses.length > 1 ? "s" : ""})
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => setSkippedTriageIds((prev) => [...prev, triageItem.id])}
-              className="text-xs font-medium text-muted hover:text-ink"
-            >
-              Pular
-            </button>
+            <div className="flex items-center gap-3">
+              {triageResolvedCount > 0 && (
+                <span className="text-[11px] font-semibold text-emeraldAccent">
+                  {triageResolvedCount} feito{triageResolvedCount > 1 ? "s" : ""}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setSkippedTriageIds((prev) => [...prev, triageItem.id])}
+                className="text-xs font-medium text-muted hover:text-ink"
+              >
+                Pular
+              </button>
+            </div>
           </div>
+          {triageResolvedCount + uncategorizedExpenses.length > 1 && (
+            <div className="mb-2.5 h-1 w-full overflow-hidden rounded-full bg-elevated">
+              <div
+                className="h-full rounded-full bg-emeraldAccent transition-all duration-300"
+                style={{
+                  width: `${Math.round(
+                    (triageResolvedCount /
+                      (triageResolvedCount + uncategorizedExpenses.length)) *
+                      100
+                  )}%`,
+                }}
+              />
+            </div>
+          )}
 
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-canvas p-3">
             <div className="min-w-0">
@@ -506,8 +588,8 @@ export default function HomePage() {
           {(
             [
               { id: "all", label: "Todos" },
-              { id: "personal", label: "Só meu" },
-              { id: "shared", label: "Nós dois" },
+              { id: "personal", label: "Pessoal" },
+              { id: "shared", label: "Compartilhado" },
             ] as const
           ).map((f) => (
             <button
@@ -591,7 +673,7 @@ export default function HomePage() {
                           {cat && <span>{cat.name}</span>}
                           {tx.scope === "shared" && (
                             <span className="rounded-md bg-coupleAccent/15 px-1.5 py-0.5 text-[10px] text-coupleAccent">
-                              Nós dois ({Math.round(tx.splitRatioOwner * 100)}/{Math.round((1 - tx.splitRatioOwner) * 100)})
+                              Compartilhado ({Math.round(tx.splitRatioOwner * 100)}/{Math.round((1 - tx.splitRatioOwner) * 100)})
                             </span>
                           )}
                         </div>

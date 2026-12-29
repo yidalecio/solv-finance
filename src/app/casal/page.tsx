@@ -9,6 +9,7 @@ import {
   formatBRL,
 } from "@/lib/finance-engine";
 import { QuickAddSheet } from "@/components/QuickAddSheet";
+import { UserAvatar } from "@/components/UserAvatar";
 import type { SharedGoal } from "@/types/finance";
 
 export default function CouplePage() {
@@ -37,7 +38,7 @@ export default function CouplePage() {
   const [goalEmoji, setGoalEmoji] = useState("🎯");
   const [goalTarget, setGoalTarget] = useState("");
 
-  const [coupleName, setCoupleName] = useState("Nosso Espaço");
+  const [coupleName, setCoupleName] = useState("Minhas Metas");
   const [inviteInput, setInviteInput] = useState("");
   const [coupleMsg, setCoupleMsg] = useState<string | null>(null);
 
@@ -94,44 +95,44 @@ export default function CouplePage() {
   if (!couple) {
     return (
       <div className="space-y-5">
-        <section className="rounded-3xl border border-coupleAccent/30 bg-surface p-6">
-          <h1 className="text-xl font-bold">Conectar Espaço do Casal</h1>
+        <section className="rounded-3xl border border-emeraldAccent/30 bg-surface p-6">
+          <h1 className="text-xl font-bold">Metas &amp; Cofrinhos</h1>
           <p className="mt-1 text-xs text-muted">
-            Crie um espaço novo para gerar o código de convite ou cole o código que seu parceiro(a) já gerou.
+            Crie seus objetivos pessoais agora em 1 toque. Se quiser, você também pode compartilhar metas com alguém usando um código de convite.
           </p>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-borderSubtle bg-canvas p-4">
-              <h2 className="text-sm font-bold">1. Criar Novo Espaço</h2>
+              <h2 className="text-sm font-bold">1. Uso Pessoal (ou Criar Espaço)</h2>
               <input
                 type="text"
                 value={coupleName}
                 onChange={(e) => setCoupleName(e.target.value)}
-                placeholder="Nome do espaço"
+                placeholder="Ex.: Minhas Metas"
                 className="mt-3 w-full rounded-xl border border-borderSubtle bg-surface px-3 py-2.5 text-base text-ink"
               />
               <button
                 type="button"
                 onClick={async () => {
                   try {
-                    await createCoupleSpace(coupleName);
+                    await createCoupleSpace(coupleName || "Minhas Metas");
                   } catch (err) {
-                    setCoupleMsg(err instanceof Error ? err.message : "Erro ao criar espaço");
+                    setCoupleMsg(err instanceof Error ? err.message : "Erro ao criar metas");
                   }
                 }}
-                className="mt-3 min-h-[44px] w-full rounded-xl bg-coupleAccent text-xs font-bold text-white"
+                className="mt-3 min-h-[44px] w-full rounded-xl bg-emeraldAccent text-xs font-bold text-slate-950"
               >
-                Criar Espaço e Gerar Código
+                Ativar Minhas Metas
               </button>
             </div>
 
             <div className="rounded-2xl border border-borderSubtle bg-canvas p-4">
-              <h2 className="text-sm font-bold">2. Entrar com Código</h2>
+              <h2 className="text-sm font-bold">2. Modo Compartilhado (Opcional)</h2>
               <input
                 type="text"
                 value={inviteInput}
                 onChange={(e) => setInviteInput(e.target.value)}
-                placeholder="Ex: A1B2C3D4"
+                placeholder="Código de convite (Ex: A1B2C3D4)"
                 className="mt-3 w-full rounded-xl border border-borderSubtle bg-surface px-3 py-2.5 font-mono text-base uppercase text-ink"
               />
               <button
@@ -145,7 +146,7 @@ export default function CouplePage() {
                 }}
                 className="mt-3 min-h-[44px] w-full rounded-xl border border-coupleAccent/40 bg-coupleAccent/15 text-xs font-bold text-coupleAccent"
               >
-                Vincular ao Parceiro(a)
+                Entrar em Espaço Compartilhado
               </button>
             </div>
           </div>
@@ -167,24 +168,29 @@ export default function CouplePage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex -space-x-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-surface bg-emeraldAccent/20 text-sm font-bold text-emeraldAccent">
-                {profile.avatarEmoji ?? profile.fullName.slice(0, 2).toUpperCase()}
-              </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-surface bg-coupleAccent/20 text-xs font-bold text-coupleAccent">
-                {couple.partnerName.slice(0, 2).toUpperCase()}
-              </div>
+              <UserAvatar
+                fullName={profile.fullName}
+                avatarValue={profile.avatarEmoji}
+                size="md"
+              />
+              {couple.partnerName && couple.partnerName !== "Parceiro(a)" && (
+                <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-surface bg-coupleAccent/20 text-xs font-bold text-coupleAccent">
+                  {couple.partnerName.slice(0, 2).toUpperCase()}
+                </div>
+              )}
             </div>
             <div>
               <h1 className="text-lg font-bold">{couple.name}</h1>
               <p className="text-xs text-muted">
-                Cofrinhos espelhados • cada um no seu CPF, somados ao vivo
+                Cofrinhos pessoais ou compartilhados • código{" "}
+                <span className="font-semibold text-ink">{couple.inviteCode}</span>
               </p>
             </div>
           </div>
 
           <div className="text-right">
-            <p className="text-[11px] text-muted">Total acumulado juntos</p>
-            <p className="font-mono text-2xl font-bold tabular-nums text-coupleAccent">
+            <p className="text-[11px] text-muted">Total acumulado</p>
+            <p className="text-2xl font-bold tabular-nums text-coupleAccent">
               {formatBRL(totalCoupleSaved, hideValues)}
             </p>
           </div>
@@ -198,7 +204,7 @@ export default function CouplePage() {
               subTab === "goals" ? "bg-surface text-ink shadow-sm" : "text-muted"
             }`}
           >
-            Metas Conjuntas ({goals.length})
+            Metas &amp; Cofrinhos ({goals.length})
           </button>
           <button
             type="button"
@@ -262,17 +268,17 @@ export default function CouplePage() {
                           type="button"
                           onClick={() => openEditGoal(goal)}
                           aria-label={`Editar ${goal.title}`}
-                          className="rounded-lg bg-surface/80 p-1.5 text-muted hover:text-ink"
+                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface/80 text-muted hover:text-ink"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => deleteGoal(goal.id)}
                           aria-label={`Excluir ${goal.title}`}
-                          className="rounded-lg bg-surface/80 p-1.5 text-muted hover:text-coralAccent"
+                          className="flex h-10 w-10 items-center justify-center rounded-xl bg-surface/80 text-muted hover:text-coralAccent"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
@@ -300,6 +306,25 @@ export default function CouplePage() {
                             width: `${(proj.progressPercent * (100 - ownerPct)) / 100}%`,
                           }}
                         />
+                      </div>
+
+                      {/* Marcos visuais de conquista */}
+                      <div className="mt-2 flex items-center gap-1.5">
+                        {[25, 50, 75, 100].map((m) => {
+                          const hit = proj.progressPercent >= m;
+                          return (
+                            <span
+                              key={m}
+                              className={`flex-1 rounded-md py-0.5 text-center text-[10px] font-bold tabular-nums ${
+                                hit
+                                  ? "bg-emeraldAccent/20 text-emeraldAccent"
+                                  : "bg-canvas/60 text-muted/60"
+                              }`}
+                            >
+                              {hit ? `✓ ${m}%` : `${m}%`}
+                            </span>
+                          );
+                        })}
                       </div>
 
                       <div className="mt-2 flex justify-between text-[11px] text-muted">

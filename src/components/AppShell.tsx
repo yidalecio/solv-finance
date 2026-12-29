@@ -7,7 +7,6 @@ import {
   BarChart3,
   Eye,
   EyeOff,
-  Heart,
   Home,
   Landmark,
   LogIn,
@@ -15,6 +14,7 @@ import {
   Plus,
   Sparkles,
   Sun,
+  Target,
 } from "lucide-react";
 import { BRAND } from "@/config/brand";
 import { useFinance } from "@/context/FinanceContext";
@@ -26,8 +26,8 @@ import { THEME_PRESETS } from "@/config/themes";
 
 const NAV_ITEMS = [
   { href: "/", label: "Início", icon: Home },
-  { href: "/analytics", label: "Raio-X", icon: BarChart3 },
-  { href: "/casal", label: "Nós Dois", icon: Heart },
+  { href: "/analytics", label: "Relatórios", icon: BarChart3 },
+  { href: "/casal", label: "Metas", icon: Target },
   { href: "/bancos", label: "Bancos", icon: Landmark },
 ];
 

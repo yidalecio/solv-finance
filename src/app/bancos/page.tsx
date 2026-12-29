@@ -117,6 +117,7 @@ export default function BancosPage() {
 
   // Modal Conta Fixa
   const [billOpen, setBillOpen] = useState(false);
+  const [subTab, setSubTab] = useState<"accounts" | "bills" | "connect">("accounts");
   const [billTitle, setBillTitle] = useState("");
   const [billAmt, setBillAmt] = useState("");
   const [billDay, setBillDay] = useState("10");
@@ -314,9 +315,32 @@ export default function BancosPage() {
         </div>
       </div>
 
-      {/* Open Finance Brasil (Pluggy) */}
-      <OpenFinanceCard />
+      {/* Sub-abas de Bancos */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-borderSubtle bg-surface p-1">
+        {(
+          [
+            { id: "accounts", label: "Contas & Cartões" },
+            { id: "bills", label: "Fixas & Assinaturas" },
+            { id: "connect", label: "Open Finance & Importar" },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setSubTab(t.id)}
+            className={`min-h-[42px] rounded-xl px-2 text-xs font-semibold transition-colors ${
+              subTab === t.id
+                ? "bg-emeraldAccent/15 text-emeraldAccent"
+                : "text-muted hover:text-ink"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
+      {subTab === "accounts" && (
+      <>
       {/* Carteira de Investimentos */}
       <InvestmentsPortfolioCard />
 
@@ -439,8 +463,12 @@ export default function BancosPage() {
           })}
         </section>
       )}
+      </>
+      )}
 
       {/* Assinaturas detectadas */}
+      {subTab === "bills" && (
+      <>
       {subscriptionCandidates.length > 0 && (
         <section className="rounded-3xl border border-indigo-500/30 bg-indigo-500/5 p-5">
           <div className="mb-3 flex items-center gap-2">
@@ -577,8 +605,14 @@ export default function BancosPage() {
           </ul>
         )}
       </section>
+      </>
+      )}
 
       {/* Importador OFX / CSV Funcional */}
+      {subTab === "connect" && (
+      <>
+      <OpenFinanceCard />
+
       <section className="rounded-3xl border border-borderSubtle bg-surface p-5">
         <div className="mb-2 flex items-center gap-2">
           <FileUp className="h-5 w-5 text-emeraldAccent" />
@@ -738,6 +772,8 @@ export default function BancosPage() {
           </div>
         </div>
       </section>
+      </>
+      )}
 
       {/* Modal Criar/Editar Conta */}
       {accModalOpen && (
